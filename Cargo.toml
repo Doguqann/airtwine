@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = ["core", "ffi", "windows"]
+exclude = ["faz0"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+# Same program, quicker to build while trying things out.
+[profile.hizli]
+inherits = "release"
+lto = false
+codegen-units = 16

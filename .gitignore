@@ -1,0 +1,15 @@
+target/
+.kotlin/
+android/.gradle/
+android/**/build/
+android/local.properties
+android/app/src/main/jniLibs/
+dist/
+veri/
+android/signing.properties
+*.jks
+faz0/
+*.log
+windows/gen/
+android/app/src/main/java/uniffi/
+__pycache__/

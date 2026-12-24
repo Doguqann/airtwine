@@ -1,0 +1,42 @@
+{
+  "productName": "Airtwine",
+  "identifier": "io.github.airtwine",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/icon.ico"
+    ],
+    "publisher": "Airtwine",
+    "copyright": "GPL-3.0",
+    "shortDescription": "Connects your Android phone and your PC",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "languages": [
+          "English",
+          "Turkish"
+        ],
+        "compression": "lzma",
+        "installerHooks": "installer.nsh"
+      }
+    }
+  }
+}
