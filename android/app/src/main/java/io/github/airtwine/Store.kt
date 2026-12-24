@@ -88,6 +88,7 @@ class Store(private val context: Context) {
             changeFiles = prefs.getBoolean("changeFiles", false),
             texts = prefs.getBoolean("texts", false),
             computerMusic = prefs.getBoolean("computerMusic", true),
+            smallSound = prefs.getBoolean("smallSound", false),
             batteryAlerts = prefs.getBoolean("batteryAlerts", true),
             lockFolders = prefs.getBoolean("lockFolders", true),
             batteryHigh = prefs.getBoolean("batteryHigh", false),
@@ -106,6 +107,7 @@ class Store(private val context: Context) {
             putBoolean("changeFiles", value.changeFiles)
             putBoolean("texts", value.texts)
             putBoolean("computerMusic", value.computerMusic)
+            putBoolean("smallSound", value.smallSound)
             putBoolean("batteryAlerts", value.batteryAlerts)
             putBoolean("lockFolders", value.lockFolders)
             putBoolean("batteryHigh", value.batteryHigh)

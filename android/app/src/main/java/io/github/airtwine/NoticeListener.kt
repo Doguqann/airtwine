@@ -112,8 +112,8 @@ class NoticeListener : NotificationListenerService() {
 
     private fun belongs(sbn: StatusBarNotification): Boolean {
         val it = sbn.notification
-        val skipped = Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_ONGOING_EVENT or
-            Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_LOCAL_ONLY
+        // Not FLAG_LOCAL_ONLY: Samsung Health and others set it because they have an app for the watch.
+        val skipped = Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE
         return sbn.packageName != packageName && it.flags and skipped == 0 &&
             it.category !in setOf(Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_PROGRESS, Notification.CATEGORY_SERVICE) &&
             (title(it).isNotEmpty() || text(it).isNotEmpty())
@@ -123,7 +123,10 @@ class NoticeListener : NotificationListenerService() {
         val it = sbn.notification
         val chat = MessagingStyle.extractMessagingStyleFromNotification(it)
         val rank = Ranking().takeIf { rank -> ranking.getRanking(sbn.key, rank) }
-        val quiet = rank != null && (rank.importance < NotificationManagerCompat.IMPORTANCE_DEFAULT || !rank.matchesInterruptionFilter())
+        // What the person chose for this kind. The phone lowers single ones, for example while it is in use.
+        val importance = rank?.channel?.importance ?: rank?.importance
+        val quiet = rank != null && importance != null &&
+            (importance < NotificationManagerCompat.IMPORTANCE_DEFAULT || !rank.matchesInterruptionFilter())
         val (name, icon) = appOf(sbn)
         val title = title(it).ifEmpty { name }
         // Android 15 and later hide some texts, and the writers with them. That is not the owner's own chat.

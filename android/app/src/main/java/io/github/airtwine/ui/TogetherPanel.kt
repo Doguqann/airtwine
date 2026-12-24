@@ -72,7 +72,7 @@ private fun HearLine(hub: Hub, state: State) {
             }
         }, detailLines = 2,
     ) { Switch(on) }
-    if (asking) Ask(stringResource(R.string.hear_far), stringResource(R.string.hear_far_hint), stringResource(R.string.hear_start), { hub.hear(computer.id) }) { asking = false }
+    if (asking) Ask(stringResource(R.string.hear_far), stringResource(if (state.settings.smallSound) R.string.hear_far_small else R.string.hear_far_hint), stringResource(R.string.hear_start), { hub.hear(computer.id) }) { asking = false }
 }
 
 @Composable

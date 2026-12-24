@@ -509,15 +509,25 @@ impl App {
         let id = id_of(device, &notice.key);
         let fresh = self.board.lock().unwrap().put(device, notice.clone());
         self.notices_changed();
-        if !fresh || notice.quiet || windows::is_reading(&self.handle, &id, self) {
+        if !fresh || windows::is_reading(&self.handle, &id, self) {
             return;
         }
         let choices = self.choices();
-        if self.is_undisturbed()
-            || self.is_person_elsewhere()
-            || quiet::covers(&choices.mutes, &notice)
-            || choices.night.covers(system::minute_of_day())
-        {
+        let reason = if notice.quiet {
+            Some("silent on the phone")
+        } else if self.is_undisturbed() {
+            Some("focus or full screen")
+        } else if self.is_person_elsewhere() {
+            Some("the person is at another device")
+        } else if quiet::covers(&choices.mutes, &notice) {
+            Some("muted")
+        } else if choices.night.covers(system::minute_of_day()) {
+            Some("night")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            tracing::info!("only in the list: {reason}");
             return;
         }
         let picture = is_png(&notice.picture)

@@ -39,7 +39,7 @@ The phone finds the page, straightens it and sends it as a PDF. The PC can turn 
 Notes, links and files that are the same on all your devices.
 
 ### And the small things
-Ring a lost phone, control music in both directions, hear the PC on the phone, get battery warnings, and focus on both devices with one button.
+Ring a lost phone, control music in both directions, hear the PC on the phone, compressed or not, get battery warnings, and focus on both devices with one button.
 
 </td>
 </tr>
@@ -106,4 +106,4 @@ cd windows && cargo tauri build
 
 ## License
 
-[GPL-3.0](LICENSE). The icons are from [Phosphor](https://phosphoricons.com) (MIT) and the typeface is [Figtree](https://github.com/erikdkennedy/figtree) (OFL).
+[GPL-3.0](LICENSE). The icons are from [Phosphor](https://phosphoricons.com) (MIT) and the typeface is [Figtree](https://github.com/erikdkennedy/figtree) (OFL). Compressed sound uses [Opus](https://opus-codec.org) (BSD).

@@ -101,6 +101,13 @@ fun SettingsScreen(hub: Hub, state: State, onAdd: () -> Unit) {
             Box(Modifier.size(4.dp))
         }
 
+        Heading(R.string.hear)
+        Pick(
+            listOf(false to stringResource(R.string.sound_full), true to stringResource(R.string.sound_small)),
+            settings.smallSound, Modifier.padding(horizontal = 10.dp),
+        ) { hub.change(settings.copy(smallSound = it)) }
+        Label(stringResource(if (settings.smallSound) R.string.sound_small_hint else R.string.sound_full_hint), Type.detail, Modifier.padding(horizontal = 22.dp), color = colors.text2)
+
         Heading(R.string.folders)
         Panel {
             val context = LocalContext.current

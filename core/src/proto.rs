@@ -308,6 +308,16 @@ pub struct ShelfId {
 pub struct Sound {
     #[prost(bytes = "vec", tag = "1")]
     pub samples: Vec<u8>,
+    /// One packet of Opus instead of them.
+    #[prost(bytes = "vec", tag = "2")]
+    pub packet: Vec<u8>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, prost::Message)]
+pub struct Listen {
+    /// Takes about a tenth of the data. A program that does not know this sends plain samples.
+    #[prost(bool, tag = "1")]
+    pub compressed: bool,
 }
 
 /// Some time without interruptions, on all devices together.
@@ -873,7 +883,7 @@ pub enum Body {
     Focus(Focus),
     /// Starts what the computer plays. [`Sound`] follows on the same stream.
     #[prost(message, tag = "41")]
-    Listen(Empty),
+    Listen(Listen),
     /// New or changed in the common box, or all of it when two devices meet.
     #[prost(message, tag = "42")]
     Shelf(ShelfItems),

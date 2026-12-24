@@ -26,3 +26,7 @@ strip = "symbols"
 inherits = "release"
 lto = false
 codegen-units = 16
+
+# Runs all the time while someone listens.
+[profile.release.package.unsafe-libopus]
+opt-level = 3

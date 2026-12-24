@@ -52,6 +52,8 @@ data class Settings(
     val texts: Boolean = false,
     /** Whether what plays on a computer shows on the lock screen. */
     val computerMusic: Boolean = true,
+    /** Whether the sound of the computer comes with a tenth of the data. */
+    val smallSound: Boolean = false,
     val batteryAlerts: Boolean = true,
     /** Asks for the finger before it shows the folders of the computer. */
     val lockFolders: Boolean = true,

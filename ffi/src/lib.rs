@@ -1091,8 +1091,8 @@ impl Link {
     }
 
     /// Fails like [`Link::control`].
-    pub async fn listen(&self, computer: String) -> Result<Arc<Listening>> {
-        let listener = self.0.listen(id(&computer)?).await?;
+    pub async fn listen(&self, computer: String, compressed: bool) -> Result<Arc<Listening>> {
+        let listener = self.0.listen(id(&computer)?, compressed).await?;
         Ok(Arc::new(Listening(listener)))
     }
 

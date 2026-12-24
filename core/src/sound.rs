@@ -15,6 +15,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use crate::{
     carrier::{Incoming, Outgoing},
     node::{Event, Inner, PeerState},
+    opus::{Decoder, Encoder},
     proto::Sound,
     wire,
 };
@@ -56,8 +57,10 @@ pub(crate) async fn send(
     peer: &Arc<PeerState>,
     mut send: Outgoing,
     mut recv: Incoming,
+    compressed: bool,
 ) {
     let id = peer.id;
+    let mut encoder = compressed.then(Encoder::new).flatten();
     let mut pieces = inner.stage.0.subscribe();
     inner.emit(Event::Listening { id, on: true });
     loop {
@@ -73,10 +76,18 @@ pub(crate) async fn send(
         }
         match piece {
             Ok(samples) => {
-                let sound = Sound {
-                    samples: samples.into(),
+                let sounds = match &mut encoder {
+                    Some(encoder) => encoder.encode(&samples),
+                    None => vec![Sound {
+                        samples: samples.into(),
+                        packet: Vec::new(),
+                    }],
                 };
-                if wire::write(&mut send, &sound).await.is_err() {
+                let mut sent = Ok(());
+                for sound in &sounds {
+                    sent = sent.and(wire::write(&mut send, sound).await);
+                }
+                if sent.is_err() {
                     break;
                 }
             }
@@ -101,12 +112,26 @@ impl Listener {
         let stop = CancellationToken::new();
         let stopped = stop.clone();
         inner.spawn(async move {
+            let mut decoder = None;
             loop {
                 let sound = tokio::select! {
                     sound = wire::read_patiently::<Sound>(&mut recv) => sound,
                     () = stopped.cancelled() => break,
                 };
-                let Ok(Sound { samples }) = sound else { break };
+                let Ok(Sound {
+                    mut samples,
+                    packet,
+                }) = sound
+                else {
+                    break;
+                };
+                if !packet.is_empty() {
+                    if decoder.is_none() {
+                        decoder = Decoder::new();
+                    }
+                    let Some(decoder) = &mut decoder else { break };
+                    samples = decoder.decode(&packet);
+                }
                 if samples.len() % FRAME == 0 && samples.len() <= MAX_PIECE {
                     let _ = into.send(samples.into());
                 }

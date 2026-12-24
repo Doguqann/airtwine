@@ -104,20 +104,22 @@ async fn main() -> anyhow::Result<()> {
                 node.send(computer, Content::Link(rest.to_owned())).await
             ),
             // What the computer plays, as bare samples.
-            "listen" => match node.listen(computer).await {
-                Ok(listener) => {
-                    let path = rest.to_owned();
-                    tokio::spawn(async move {
-                        let mut all = Vec::new();
-                        while let Some(piece) = listener.next().await {
-                            all.extend_from_slice(&piece);
-                            let _ = fs::write(&path, &all);
-                        }
-                        println!("heard {} bytes", all.len());
-                    });
+            "listen" | "listen-small" => {
+                match node.listen(computer, command == "listen-small").await {
+                    Ok(listener) => {
+                        let path = rest.to_owned();
+                        tokio::spawn(async move {
+                            let mut all = Vec::new();
+                            while let Some(piece) = listener.next().await {
+                                all.extend_from_slice(&piece);
+                                let _ = fs::write(&path, &all);
+                            }
+                            println!("heard {} bytes", all.len());
+                        });
+                    }
+                    Err(err) => println!("{err:?}"),
                 }
-                Err(err) => println!("{err:?}"),
-            },
+            }
             "found" => println!("{:?}", node.send(computer, Content::Ring(false)).await),
             "battery" => node.set_battery(Battery {
                 percent: rest.split(' ').next().unwrap_or_default().parse()?,

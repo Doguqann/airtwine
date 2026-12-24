@@ -1116,7 +1116,7 @@ async fn a_computer_writes_text_messages_only_when_it_may() {
 async fn a_phone_hears_the_computer_only_when_it_may() {
     let (mut pc, phone) = pair().await;
     let (pc_id, phone_id) = (pc.node.id(), phone.node.id());
-    let refused = phone.node.listen(pc_id).await;
+    let refused = phone.node.listen(pc_id, false).await;
     assert!(matches!(refused, Err(Error::Refused(Refusal::NotAllowed))));
     wait_for(&mut pc.events, |e| {
         matches!(e, Event::ControlWanted { .. }).then_some(())
@@ -1124,7 +1124,7 @@ async fn a_phone_hears_the_computer_only_when_it_may() {
     .await;
 
     pc.node.allow_control(phone_id, true);
-    let listener = phone.node.listen(pc_id).await.unwrap();
+    let listener = phone.node.listen(pc_id, false).await.unwrap();
     wait_for(&mut pc.events, |e| {
         matches!(e, Event::Listening { on: true, .. }).then_some(())
     })
@@ -1149,8 +1149,19 @@ async fn a_phone_hears_the_computer_only_when_it_may() {
     .await;
     assert_eq!(pc.node.listeners(), 0);
 
+    // With less data it arrives in packets of 20 ms.
+    let listener = phone.node.listen(pc_id, true).await.unwrap();
+    wait_for(&mut pc.events, |e| {
+        matches!(e, Event::Listening { on: true, .. }).then_some(())
+    })
+    .await;
+    pc.node.play(vec![0; 3000]);
+    pc.node.play(vec![0; 840]);
+    assert_eq!(listener.next().await.unwrap().len(), 3840);
+    drop(listener);
+
     // Taking the permission back ends it too.
-    let listener = phone.node.listen(pc_id).await.unwrap();
+    let listener = phone.node.listen(pc_id, false).await.unwrap();
     pc.node.allow_control(phone_id, false);
     pc.node.play(vec![0; 4]);
     assert!(listener.next().await.is_none());

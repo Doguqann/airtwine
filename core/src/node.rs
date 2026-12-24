@@ -35,10 +35,11 @@ use crate::{
     pairing::{Invitation, Ticket, code},
     proto::{
         Answer, AnswerCall, Battery, Board, Body, Call, Clipboard, DeviceKind, Empty,
-        FileCancelled, Focus, Health, Hello, InUse, InputAction, Link, Listing, Media, MediaAction,
-        MediaCommand, Message, MorePhotos, MoreTexts, MoreThreads, NewName, Notice, NoticeKey,
-        NoticeReply, Notices, Output, PageId, PairRequest, PhotoId, Photos, Pressed, Refusal,
-        Reply, Ring, Run, SendText, SharedPath, ShelfId, Slides, Texts, Threads, VERSION, Watch,
+        FileCancelled, Focus, Health, Hello, InUse, InputAction, Link, Listen, Listing, Media,
+        MediaAction, MediaCommand, Message, MorePhotos, MoreTexts, MoreThreads, NewName, Notice,
+        NoticeKey, NoticeReply, Notices, Output, PageId, PairRequest, PhotoId, Photos, Pressed,
+        Refusal, Reply, Ring, Run, SendText, SharedPath, ShelfId, Slides, Texts, Threads, VERSION,
+        Watch,
     },
     shared::{Shared, SharedFolder},
     shelf::{Shelf, ShelfEntry},
@@ -757,8 +758,9 @@ impl Node {
     }
 
     /// What the other device plays. Fails with [`Refusal::NotAllowed`] until the person there says yes.
-    pub async fn listen(&self, id: EndpointId) -> Result<Listener, Error> {
-        let (send, recv) = self.stream(id, Body::Listen(Empty {})).await?;
+    pub async fn listen(&self, id: EndpointId, compressed: bool) -> Result<Listener, Error> {
+        let body = Body::Listen(Listen { compressed });
+        let (send, recv) = self.stream(id, body).await?;
         Ok(Listener::new(&self.inner, send, recv))
     }
 
@@ -1495,9 +1497,9 @@ impl Inner {
                         }
                         return;
                     }
-                    Some(Body::Listen(_)) if inner.may_control(peer.id) => {
+                    Some(Body::Listen(Listen { compressed })) if inner.may_control(peer.id) => {
                         if wire::write(&mut send, &Reply::done()).await.is_ok() {
-                            sound::send(&inner, &peer, send, recv).await;
+                            sound::send(&inner, &peer, send, recv, compressed).await;
                         }
                         return;
                     }

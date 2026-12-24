@@ -24,7 +24,8 @@
     "resources": {
       "../LICENSE": "licenses/Airtwine.txt",
       "../design/icons/LICENSE": "licenses/Phosphor.txt",
-      "../design/fonts/LICENSE": "licenses/Figtree.txt"
+      "../design/fonts/LICENSE": "licenses/Figtree.txt",
+      "../design/licenses/Opus.txt": "licenses/Opus.txt"
     },
     "shortDescription": "Connects your Android phone and your PC",
     "windows": {

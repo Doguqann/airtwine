@@ -11,6 +11,7 @@ mod gallery;
 mod inbox;
 mod names;
 mod node;
+mod opus;
 mod pairing;
 mod paper;
 mod proto;

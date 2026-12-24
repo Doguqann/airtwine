@@ -265,6 +265,11 @@
     <string name="hear_off">Hear on the phone what the computer plays</string>
     <string name="hear_far">The computer is far away</string>
     <string name="hear_far_hint">The sound comes over the internet and takes about 700 MB per hour.</string>
+    <string name="hear_far_small">The sound comes compressed over the internet and takes about 70 MB per hour.</string>
+    <string name="sound_full">Uncompressed</string>
+    <string name="sound_full_hint">Best quality, least delay. Takes about 700 MB per hour over the internet.</string>
+    <string name="sound_small">Compressed</string>
+    <string name="sound_small_hint">Takes about 70 MB per hour, and the sound comes slightly later. Good for mobile data.</string>
     <string name="hear_start">Listen</string>
     <string name="folders_lock_title">Open the folders of the computer</string>
     <string name="folders_locked">The folders are locked</string>

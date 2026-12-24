@@ -21,7 +21,7 @@ Dosya gönder, mesaja yanıt ver, linke kaldığın yerden bak. Airtwine iki cih
 - **Bilgisayarı uzaktan yönetir.** Telefon dokunmatik yüzey, klavye, sunum kumandası ve kendi seçtiğin butonlardan bir panel olur.
 - **Kâğıdı tarar.** Telefon sayfayı bulur, düzeltir ve PDF olarak gönderir. Bilgisayar basılı sayfayı internetsiz, gerçek yazıya çevirir.
 - **Ortak kutu tutar.** Notlar, linkler ve dosyalar bütün cihazlarında aynıdır.
-- **Küçük işleri de halleder.** Kayıp telefonu çaldırma, iki yönde müzik kontrolü, bilgisayarın sesini telefondan dinleme, pil uyarısı ve iki cihazda birden odak süresi.
+- **Küçük işleri de halleder.** Kayıp telefonu çaldırma, iki yönde müzik kontrolü, bilgisayarın sesini telefondan sıkıştırılmış ya da sıkıştırılmamış dinleme, pil uyarısı ve iki cihazda birden odak süresi.
 
 <div align="center">
 <img src="docs/phone-home.png" width="30%" alt="Telefon uygulamasının ana ekranı">
@@ -59,4 +59,4 @@ Bildirimler ve mesajlar gibi izin isteyen her şey, telefondaki Ayarlar'dan izin
 
 ## Lisans
 
-[GPL-3.0](LICENSE). Kendin derlemek istersen adımlar [İngilizce sayfada](README.md#build-it-yourself). Simgeler [Phosphor](https://phosphoricons.com) (MIT), yazı tipi [Figtree](https://github.com/erikdkennedy/figtree) (OFL).
+[GPL-3.0](LICENSE). Kendin derlemek istersen adımlar [İngilizce sayfada](README.md#build-it-yourself). Simgeler [Phosphor](https://phosphoricons.com) (MIT), yazı tipi [Figtree](https://github.com/erikdkennedy/figtree) (OFL). Sıkıştırılmış ses [Opus](https://opus-codec.org) (BSD) ile gelir.

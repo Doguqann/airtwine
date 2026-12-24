@@ -68,6 +68,7 @@ import kotlin.time.Duration.Companion.seconds
 
 private val LOOK_AROUND = 30.seconds
 private const val EVERYTHING = ""
+private val RETRIES = listOf(1.seconds, 3.seconds, 8.seconds)
 private const val MUSIC = "\u0000music"
 private const val CALL = "\u0000call"
 /** Pictures that every Windows can put into its clipboard. */
@@ -84,6 +85,8 @@ class Hub(private val app: App) {
     private val saving = Channel<Unit>(Channel.CONFLATED)
     /** What the computers do not know yet, by notification. The newest state of each is enough. */
     private val news = LinkedHashMap<String, suspend (String) -> Unit>()
+    /** The last one of each, so that nothing old is tried again after it. */
+    private val latest = LinkedHashMap<String, suspend (String) -> Unit>()
     private val moreNews = Channel<Unit>(Channel.CONFLATED)
     private val told = HashMap<String, Int>()
 
@@ -216,6 +219,7 @@ class Hub(private val app: App) {
         if (settings.files != old.files || settings.changeFiles != old.changeFiles) shareFiles()
         if (settings.photos != old.photos) link?.showAlbum(album.takeIf { settings.photos })
         if (settings.computerMusic != old.computerMusic || settings.computer != old.computer) showMusic()
+        if (settings.smallSound != old.smallSound) state.value.hearing?.let(::hear)
     }
 
     /** Also when the permission or a memory card came or went. */
@@ -272,8 +276,15 @@ class Hub(private val app: App) {
 
     private fun tell(key: String, send: suspend (String) -> Unit) {
         synchronized(news) {
-            if (key == EVERYTHING) news.clear() else news.remove(key)
+            if (key == EVERYTHING) {
+                news.clear()
+                latest.clear()
+            } else {
+                news.remove(key)
+            }
             news[key] = send
+            latest[key] = send
+            if (latest.size > 200) latest.remove(latest.keys.first())
         }
         moreNews.trySend(Unit)
     }
@@ -378,7 +389,7 @@ class Hub(private val app: App) {
             try {
                 Speaker(app).run(stop = { hear(null) }) {
                     try {
-                        link().listen(computer)
+                        link().listen(computer, state.value.settings.smallSound)
                     } catch (_: LinkException.Offline) {
                         null
                     }
@@ -486,15 +497,31 @@ class Hub(private val app: App) {
     /** One after the other, so that nothing old overtakes something new. */
     private suspend fun spread() {
         while (true) {
-            val send = synchronized(news) { news.entries.firstOrNull()?.let { news.remove(it.key) } } ?: return
+            val (key, send) = synchronized(news) { news.entries.firstOrNull()?.toPair()?.also { news.remove(it.first) } } ?: return
             coroutineScope {
                 for (computer in state.value.computers.filter { it.online }) launch {
                     try {
                         send(computer.id)
                     } catch (err: LinkException) {
-                        // It gets everything when it is back.
-                        Log.i(TAG, "notification not delivered: ${err.message}")
+                        Log.i(TAG, "notification not delivered: ${err::class.simpleName}")
+                        if (err is LinkException.Offline || err is LinkException.Failed) retry(key, send, computer.id)
                     }
+                }
+            }
+        }
+    }
+
+    /** The way there may just have changed. A computer that is really away gets everything when it is back. */
+    private fun retry(key: String, send: suspend (String) -> Unit, computer: String) {
+        scope.launch {
+            for (pause in RETRIES) {
+                delay(pause)
+                // Something newer about it is on its way, or was.
+                if (synchronized(news) { latest[key] !== send }) return@launch
+                try {
+                    return@launch send(computer)
+                } catch (err: LinkException) {
+                    Log.i(TAG, "notification still not delivered: ${err::class.simpleName}")
                 }
             }
         }
