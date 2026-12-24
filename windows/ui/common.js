@@ -206,7 +206,7 @@ export function music(box, resized) {
     const key = JSON.stringify([device, rest, players.map((one) => one.app), media()?.volume]);
     if (key === last) return tick?.();
     // Somebody holds a slider: the news can wait.
-    if (box.querySelector(".slide")?.held) return;
+    if ([...box.querySelectorAll(".slide")].some((one) => one.held)) return;
     last = key;
     const was = box.childElementCount;
     box.hidden = !p;
@@ -259,6 +259,19 @@ export function music(box, resized) {
     device = id;
     show();
   };
+}
+
+/** The name of a web site, and where on it. A phone may send an address that cannot be made readable. */
+export function address(link) {
+  if (!URL.canParse(link)) return [link, ""];
+  const { hostname, pathname, search } = new URL(link);
+  let rest = pathname + search;
+  try {
+    rest = decodeURI(rest);
+  } catch {
+    // Not UTF-8. Then it stays as it came.
+  }
+  return [hostname.replace(/^www\./, ""), rest === "/" ? "" : rest];
 }
 
 /** Shows the page only when it has something on it, so nothing flashes. */

@@ -157,7 +157,10 @@ pub async fn open_shelved(app: Shared<'_>, item: String) -> Answer {
         ShelfContent::Note(_) => return Err("failed"),
         ShelfContent::File {
             path: Some(path), ..
-        } => system::open(path.as_os_str()),
+        } => {
+            system::mark_if_runnable(&path);
+            system::open(path.as_os_str());
+        }
         ShelfContent::File { .. } => {
             let node = app.node().ok_or("not-ready")?;
             let asked = node.fetch_shelved(entry.id).await;
@@ -175,6 +178,7 @@ pub async fn save_shelved(app: Shared<'_>, item: String) -> Answer {
     let node = app.node().ok_or("not-ready")?;
     match node.save_shelved(entry.id, folder).await {
         Ok(path) => {
+            system::mark_if_runnable(&path);
             system::reveal(&path);
             Ok("ok")
         }

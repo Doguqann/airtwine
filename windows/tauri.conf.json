@@ -21,6 +21,11 @@
     ],
     "publisher": "Airtwine",
     "copyright": "GPL-3.0",
+    "resources": {
+      "../LICENSE": "licenses/Airtwine.txt",
+      "../design/icons/LICENSE": "licenses/Phosphor.txt",
+      "../design/fonts/LICENSE": "licenses/Figtree.txt"
+    },
     "shortDescription": "Connects your Android phone and your PC",
     "windows": {
       "webviewInstallMode": {

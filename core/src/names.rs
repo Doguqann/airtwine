@@ -15,7 +15,7 @@ pub fn safe(name: &str) -> String {
     // Windows drops these silently, which would turn "a.exe." into "a.exe".
     let clean = clean.trim().trim_end_matches(['.', ' ']);
     if clean.is_empty() {
-        return "dosya".to_owned();
+        return "file".to_owned();
     }
     let (stem, extension) = split(clean);
     let stem = if is_reserved(stem) {
@@ -83,7 +83,7 @@ mod tests {
             assert_eq!(safe(bad), "a.txt", "{bad}");
         }
         for empty in ["", "..", ".", "/", "a/", " . . ", "\u{0}"] {
-            assert_eq!(safe(empty), "dosya", "{empty:?}");
+            assert_eq!(safe(empty), "file", "{empty:?}");
         }
         assert_eq!(safe("C:evil.txt"), "C_evil.txt");
     }

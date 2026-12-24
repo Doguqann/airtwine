@@ -8,7 +8,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{RecvTimeoutError, channel},
+        mpsc::{RecvTimeoutError, sync_channel},
     },
     thread,
     time::{Duration, Instant},
@@ -71,7 +71,7 @@ pub fn run(
         .with_context(|| script.file.clone())?;
     let job = Job::around(&child)?;
 
-    let (tx, rx) = channel::<Vec<u8>>();
+    let (tx, rx) = sync_channel::<Vec<u8>>(64);
     let pipes: [Option<Box<dyn Read + Send>>; 2] = [
         child.stdout.take().map(|pipe| Box::new(pipe) as _),
         child.stderr.take().map(|pipe| Box::new(pipe) as _),

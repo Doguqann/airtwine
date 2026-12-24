@@ -379,6 +379,22 @@ async fn pairing_needs_the_code_and_a_yes() {
         PairingFailure::Declined
     );
 
+    // A new code while the question about the old one is open: the new one stays good.
+    phone.node.pair(pc.node.invite()).unwrap();
+    wait_for(&mut pc.events, asked).await;
+    let newer = pc.node.invite();
+    assert_eq!(
+        wait_for(&mut phone.events, failed).await,
+        PairingFailure::Declined
+    );
+    phone.node.pair(newer).unwrap();
+    let id = wait_for(&mut pc.events, asked).await;
+    pc.node.answer_pairing(id, false);
+    assert_eq!(
+        wait_for(&mut phone.events, failed).await,
+        PairingFailure::Declined
+    );
+
     // Used up by the refusal.
     phone.node.pair(ticket).unwrap();
     assert_eq!(

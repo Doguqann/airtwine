@@ -215,7 +215,7 @@ NoticeLine(if (hidden) title else chat?.writer(line).orEmpty(),  line.text.clean
             val mine = Intent("android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS")
                 .putExtra("android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME", me.flattenToString())
             val exact = Build.VERSION.SDK_INT >= 30 && mine.resolveActivity(context.packageManager) != null
-            context.startActivity(if (exact) mine else list)
+            Notices.open(context, if (exact) mine else list)
         }
     }
 }

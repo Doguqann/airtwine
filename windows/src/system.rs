@@ -191,7 +191,7 @@ pub fn listen(data: &Path, on_signal: impl Fn(Signal) + Send + Sync + 'static) {
                 WINDOW.store(window.0 as usize, Ordering::Relaxed);
                 register_keys(window);
                 let mut message = MSG::default();
-                while GetMessageW(&mut message, None, 0, 0).as_bool() {
+                while GetMessageW(&mut message, None, 0, 0).0 > 0 {
                     DispatchMessageW(&message);
                 }
                 Ok(())
@@ -278,8 +278,15 @@ fn received_paths(data: LPARAM) -> Option<Vec<PathBuf>> {
         if data.dwData != FILES || data.lpData.is_null() {
             return None;
         }
-        std::slice::from_raw_parts(data.lpData.cast::<u16>(), data.cbData as usize / 2)
+        std::slice::from_raw_parts(data.lpData.cast::<u8>(), data.cbData as usize)
     };
+    // Nobody promises that the letters start at an even address.
+    let text: Vec<u16> = text
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|two| u16::from_le_bytes(*two))
+        .collect();
     let paths = text.split(|c| *c == 0).filter(|path| !path.is_empty());
     Some(paths.map(|path| OsString::from_wide(path).into()).collect())
 }
@@ -503,39 +510,83 @@ pub fn downloads() -> PathBuf {
 
 /// Makes Windows ask before it runs a program that came from the phone.
 pub fn mark_if_runnable(path: &Path) {
-    const RUNNABLE: [&str; 25] = [
+    const RUNNABLE: [&str; 57] = [
+        "7z",
         "appinstaller",
+        "application",
         "appx",
         "bat",
         "chm",
         "cmd",
         "com",
         "cpl",
+        "docm",
+        "dotm",
         "exe",
+        "gadget",
         "hta",
+        "img",
+        "inf",
         "iso",
         "jar",
+        "jnlp",
         "js",
         "jse",
         "lnk",
+        "msc",
         "msi",
         "msix",
+        "msp",
+        "one",
+        "pif",
+        "potm",
+        "ppam",
+        "ppsm",
+        "pptm",
         "ps1",
+        "py",
+        "pyw",
+        "pyz",
+        "rar",
         "reg",
+        "scf",
         "scr",
+        "sldm",
+        "tar",
         "url",
+        "vb",
         "vbe",
         "vbs",
+        "vhd",
+        "vhdx",
+        "ws",
+        "wsc",
         "wsf",
+        "wsh",
+        "xlam",
         "xll",
+        "xlsm",
+        "xltm",
         "zip",
     ];
     let extension = path.extension().unwrap_or_default().to_ascii_lowercase();
     if RUNNABLE.iter().any(|known| extension == *known) {
+        // What is in the common box is read-only, and then Windows takes no mark either.
+        let rights = fs::metadata(path).map(|info| info.permissions());
+        let locked = rights.ok().filter(|rights| rights.readonly());
+        if let Some(rights) = &locked {
+            let mut open = rights.clone();
+            #[allow(clippy::permissions_set_readonly_false)]
+            open.set_readonly(false);
+            let _ = fs::set_permissions(path, open);
+        }
         let mut mark = path.as_os_str().to_owned();
         mark.push(":Zone.Identifier");
         if let Err(err) = fs::write(mark, "[ZoneTransfer]\r\nZoneId=3\r\n") {
             tracing::debug!("not marked, probably no NTFS: {err}");
+        }
+        if let Some(rights) = locked {
+            let _ = fs::set_permissions(path, rights);
         }
     }
 }
@@ -833,10 +884,17 @@ mod tests {
     fn marks_programs_only() {
         let folder = std::env::temp_dir().join(format!("airtwine-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
-        for (name, marked) in [("a.EXE", true), ("a.jpg", false)] {
+        for (name, marked) in [("a.EXE", true), ("a.docm", true), ("a.jpg", false)] {
             let path = folder.join(name);
             fs::write(&path, "x").unwrap();
+            let mut rights = fs::metadata(&path).unwrap().permissions();
+            rights.set_readonly(true);
+            fs::set_permissions(&path, rights.clone()).unwrap();
             mark_if_runnable(&path);
+            assert!(fs::metadata(&path).unwrap().permissions().readonly());
+            #[allow(clippy::permissions_set_readonly_false)]
+            rights.set_readonly(false);
+            fs::set_permissions(&path, rights).unwrap();
             let mark = format!("{}:Zone.Identifier", path.display());
             assert_eq!(fs::read(mark).is_ok(), marked, "{name}");
         }

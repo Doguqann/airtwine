@@ -1,10 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["core", "ffi", "windows"]
-exclude = ["faz0"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
@@ -23,7 +22,7 @@ panic = "abort"
 strip = "symbols"
 
 # Same program, quicker to build while trying things out.
-[profile.hizli]
+[profile.quick]
 inherits = "release"
 lto = false
 codegen-units = 16

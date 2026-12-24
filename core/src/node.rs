@@ -1083,6 +1083,7 @@ impl Inner {
         {
             peers.remove(&peer.id);
             drop(peers);
+            self.controllers.lock().unwrap().remove(&peer.id);
             peer.shut(CloseCode::NotPaired);
             self.emit(Event::PeerRemoved {
                 id: peer.id,
@@ -1782,8 +1783,11 @@ impl Inner {
             },
             _ = conn.closed() => false,
         };
-        // Either way this code is used up.
-        self.offer.lock().unwrap().take();
+        // Either way this code is used up. A newer one, shown meanwhile, is not.
+        self.offer
+            .lock()
+            .unwrap()
+            .take_if(|now| now.invitation.token() == token);
         if yes {
             Ok(())
         } else {

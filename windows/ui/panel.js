@@ -1,9 +1,9 @@
-import { act, face, fileIcon, fileStatus, gist, h, icon, iconButton, invoke, listen, music, start, status, time } from "./common.js";
+import { act, address, face, fileIcon, fileStatus, gist, h, icon, iconButton, invoke, listen, music, start, status, time } from "./common.js";
 import { T } from "./strings.js";
 
 const top = h("div");
 const card = h("div.music", { hidden: true });
-const page = h("div.sheet");
+const page = h("div");
 const drop = h("div.drop", { hidden: true }, icon("file-arrow-up", 30), h("b", null, T.dropHere));
 document.body.append(h("div.whole", null, top, card, page), drop);
 const playing = music(card, () => measure());
@@ -67,7 +67,7 @@ function view(d, items, news) {
       const open = () => act("open_item", { item: item.id, folder: false });
       const [name, title, sub] =
         item.kind === "file" ? [fileIcon(item.name), item.name, fileStatus(item, d.online)]
-        : item.kind === "link" ? ["link-simple", new URL(item.url).hostname.replace(/^www\./, ""), item.url.replace(/^https?:\/\//, "")]
+        : item.kind === "link" ? ["link-simple", address(item.url)[0], item.url.replace(/^https?:\/\//, "")]
         : ["clipboard-text", item.text.trim().split("\n")[0], T.clipboard];
       return h("button.row", { onclick: item.kind === "text" ? () => act("copy_item", { item: item.id }) : open },
         h("span.tile", null, icon(name, 22)), h("span.two", null, h("b", null, title), h("span", null, sub)), h("time", null, time(item.time)));

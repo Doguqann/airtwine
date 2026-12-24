@@ -1,4 +1,4 @@
-import { act, day, face, fileIcon, fileStatus, gist, h, icon, iconButton, invoke, isOver, listen, music, notice, start, status, time } from "./common.js";
+import { act, address, day, face, fileIcon, fileStatus, gist, h, icon, iconButton, invoke, isOver, listen, music, notice, start, status, time } from "./common.js";
 import { grid, key as boardKey, load as loadBoard, pageHead, pageList } from "./buttons.js";
 import * as files from "./files.js";
 import * as photos from "./photos.js";
@@ -273,6 +273,8 @@ function showSought() {
     sought = null;
   }
   if (!state.sought_by || sought) return;
+  // That question is not answered by this. It comes back afterwards.
+  if (asking) asking.later = true;
   dialog?.close();
   sought = open(h("h2", null, T.soughtTitle), h("p", null, T.soughtBy(state.sought_by)),
     h("div.buttons", null, h("button.button.accent", { onclick: () => dialog.close() }, T.soughtFound)));
@@ -290,15 +292,16 @@ function askControl() {
     if (asking?.open) asking.close();
     asking = null;
   }
-  if (!d || asking) return;
+  if (!d || asking || sought || state.sought_by) return;
   dialog?.close();
   let yes = false;
   asking = open(h("h2", null, T.controlTitle(d.name)), h("p", null, T.controlAsk),
     h("div.buttons", null,
       h("button.button", { onclick: () => dialog.close() }, T.controlNo),
       h("button.button.accent", { onclick: () => { yes = true; dialog.close(); } }, T.controlYes)));
-  asking.addEventListener("close", () => {
+  asking.addEventListener("close", ({ target }) => {
     asking = null;
+    if (target.later) return;
     // Not when it closed because the answer came from the settings.
     if (state.devices.some((one) => one.id === d.id && one.wants_control)) invoke("allow_control", { id: d.id, yes });
   });
@@ -373,11 +376,10 @@ function bubble(item, d) {
     body = h("div.bubble.words", null, item.text, stamp);
     tools = [copy, remove];
   } else if (item.kind === "link") {
-    const url = new URL(item.url);
-    const rest = decodeURI(url.pathname + url.search).replace(/^\/$/, "");
+    const [site, rest] = address(item.url);
     body = h("button.bubble.file", { onclick: run("open_item", { folder: false }), title: item.url },
       h("span.tile", null, icon("link-simple", 22)),
-      h("span.two", null, h("b", null, url.hostname.replace(/^www\./, "")), rest && h("span", null, rest)), stamp);
+      h("span.two", null, h("b", null, site), rest && h("span", null, rest)), stamp);
     tools = [copy, remove];
   } else {
     const done = item.state === "finished";
@@ -397,7 +399,7 @@ function bubble(item, d) {
       body.append(h("span.choice", null, h("button.button.accent", { onclick: run("allow_relay") }, T.consentYes)));
     }
     // Names that the phone gives to scanned documents, in both languages.
-    if (openable && done && /^(Belge|Scan) \d{4}-\d\d-\d\d \d\d\.\d\d.*\.pdf$/.test(item.name) && !item.name.includes("(yaz")) {
+    if (openable && done && /^(Belge|Scan) \d{4}-\d\d-\d\d \d\d\.\d\d.*\.pdf$/.test(item.name) && !/\((yazı|text)/.test(item.name)) {
       tools.push(iconButton("text-t", T.typeOut, () => { notice("typing"); act("type_out", { item: item.id }); }));
     }
     if (openable) tools.push(iconButton("folder-open", T.openFolder, run("open_item", { folder: true })));
@@ -587,7 +589,7 @@ listen("drag", (event) => {
 });
 addEventListener("resize", () => state && controls());
 addEventListener("contextmenu", (event) => event.target.closest("input,textarea,.words") || event.preventDefault());
-listen("texts", (event) => view === "texts" && texts.refresh(event.payload));
+listen("texts", (event) => texts[view === "texts" ? "refresh" : "missed"](event.payload));
 listen("notices", (event) => onAlerts(event.payload));
 start(render).then(async () => {
   onAlerts(await invoke("notices"));

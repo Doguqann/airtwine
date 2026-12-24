@@ -60,11 +60,19 @@ export function show(device, changed) {
 }
 
 /** The person comes back to this page and may have changed something on the phone. */
-export const again = () => problem && online && look(true);
+export function again() {
+  if (online && stale) refresh();
+  else if (online && problem) look(true);
+}
+
+/** Something changed while another page was open. */
+let stale = false;
+export const missed = (id) => (stale ||= id === phone);
 
 /** Something on the phone changed. */
 export function refresh(id = phone) {
   if (id !== phone) return;
+  stale = false;
   if (!query) look(true);
   if (open) load(true);
 }

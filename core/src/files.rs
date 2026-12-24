@@ -636,6 +636,11 @@ async fn upload(
     }
 }
 
+/// Old phones count in 32 bits, where 4 GB would become nothing.
+fn piece_size(left: u64) -> usize {
+    left.min(PIECE as u64) as usize
+}
+
 /// Runs on its own thread. Ends early when nobody takes the pieces any more.
 fn read_pieces(
     mut file: &File,
@@ -649,7 +654,7 @@ fn read_pieces(
     while at < size {
         // The part the other side already has is only hashed.
         let end = if at < offset { offset } else { size };
-        let mut piece = vec![0; PIECE.min((end - at) as usize)];
+        let mut piece = vec![0; piece_size(end - at)];
         file.read_exact(&mut piece)?;
         hash.update(&piece);
         at += piece.len() as u64;
@@ -842,6 +847,12 @@ fn clean(folder: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn four_gigabytes_are_not_nothing() {
+        assert_eq!(piece_size(1 << 32), PIECE);
+        assert_eq!(piece_size(5), 5);
+    }
 
     #[test]
     fn publishing_never_replaces_a_file() {

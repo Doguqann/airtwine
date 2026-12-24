@@ -53,7 +53,8 @@ Bildirimler ve mesajlar gibi izin isteyen her şey, telefondaki Ayarlar'dan izin
 
 - **Hesap, izleme ve reklam yok.**
 - **Uçtan uca şifreli.** Cihazlar QR kodla eşleşir ve yalnız birbiriyle konuşur.
-- **Mümkün olduğunca doğrudan.** Aynı ağdayken verilerin o ağdan çıkmaz. İki ağ cihazların birbirine ulaşmasına izin vermezse [iroh](https://github.com/n0-computer/iroh)'un herkese açık aktarıcıları şifreli veriyi iletir, içini okuyamaz.
+- **Mümkün olduğunca doğrudan.** Aynı ağdayken gönderdiklerin o ağdan çıkmaz. İki ağ cihazların birbirine ulaşmasına izin vermezse [iroh](https://github.com/n0-computer/iroh)'un herkese açık aktarıcıları şifreli veriyi iletir, içini okuyamaz.
+- **Dışarı çıkan tek şey.** Cihazlar birbirini her yerden bulabilsin diye açık anahtarlarını ve kullandıkları aktarıcıyı iroh'un adres sunucularına yazar, evdeyken de. Adın, dosyaların ve mesajların buna dahil değildir.
 - **Neyin paylaşılacağını sen seçersin.** Telefon yalnız seçtiğin klasörleri görür, onları değiştiremez ve açmak için ekran kilidini ister.
 
 ## Lisans

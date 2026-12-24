@@ -57,6 +57,7 @@ import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import io.github.airtwine.Copied
+import io.github.airtwine.Notices
 import io.github.airtwine.R
 import io.github.airtwine.TAG
 import io.github.airtwine.app
@@ -142,7 +143,8 @@ fun CameraOff(camera: CameraAccess) {
             if (activity?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == true) {
                 camera.ask()
             } else {
-                context.startActivity(
+                Notices.open(
+                    context,
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
                 )
             }

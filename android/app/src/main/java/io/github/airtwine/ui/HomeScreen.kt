@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.airtwine.Copied
 import io.github.airtwine.Hub
+import io.github.airtwine.Notices
 import io.github.airtwine.R
 import io.github.airtwine.State
 import io.github.airtwine.openAll
@@ -249,7 +250,8 @@ private fun missingPermission(context: Context): String? {
     return wanted.takeIf { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
 }
 
-private fun openNotificationSettings(context: Context) = context.startActivity(
+private fun openNotificationSettings(context: Context) = Notices.open(
+    context,
     if (Build.VERSION.SDK_INT >= 33) {
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
     } else {
@@ -262,6 +264,7 @@ private fun isUnrestricted(context: Context) =
 
 /** Staying connected to another device is what this permission is for. */
 @SuppressLint("BatteryLife")
-private fun askToStayAlive(context: Context) = context.startActivity(
+private fun askToStayAlive(context: Context) = Notices.open(
+    context,
     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", context.packageName, null)),
 )

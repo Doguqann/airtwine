@@ -5,8 +5,8 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-SHOTS = [(s, "index.html", "1010,708") for s in ("talk", "light", "away", "empty", "add", "ask", "settings")]
-SHOTS += [("ringing", "panel.html", "340,340"), ("light", "panel.html", "340,340"), ("none", "panel.html", "340,140")]
+SHOTS = [(s, "index.html", "1010,708") for s in ("talk", "broken", "light", "away", "empty", "add", "ask", "settings")]
+SHOTS += [("ringing", "panel.html", "340,440"), ("broken", "panel.html", "340,440"), ("light", "panel.html", "340,340"), ("none", "panel.html", "340,140")]
 
 
 class Pages(http.server.SimpleHTTPRequestHandler):

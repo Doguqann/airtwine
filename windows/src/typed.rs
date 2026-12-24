@@ -14,6 +14,7 @@ use crate::{
     app::{Answer, App, Shared},
     items::Content,
     system,
+    text::TEXT,
 };
 
 const FONT: &[u8] = include_bytes!("../font/figtree.ttf");
@@ -93,8 +94,8 @@ fn type_file(path: &Path) -> Result<std::path::PathBuf, &'static str> {
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
     let target = (1..)
         .map(|count| match count {
-            1 => path.with_file_name(format!("{name} (yazı).pdf")),
-            _ => path.with_file_name(format!("{name} (yazı {count}).pdf")),
+            1 => path.with_file_name(format!("{name} ({}).pdf", TEXT.typed)),
+            _ => path.with_file_name(format!("{name} ({} {count}).pdf", TEXT.typed)),
         })
         .find(|target| !target.exists())
         .ok_or("failed")?;

@@ -24,7 +24,7 @@ struct Entry {
 
 fn why(err: &Error) -> &'static str {
     match err {
-        Error::Refused(Refusal::NotFound) => "file-gone",
+        Error::Refused(Refusal::NotFound) => "phone-file-gone",
         Error::Refused(Refusal::NotAllowed) => "changes-off",
         Error::Refused(Refusal::Taken) => "name-taken",
         Error::Refused(Refusal::Invalid) => "not-changeable",

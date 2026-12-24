@@ -75,7 +75,8 @@ Everything that needs a permission, such as notifications or messages, is off un
 
 - **No account, no analytics, no ads.** There is nothing to sign up for.
 - **End-to-end encrypted.** The devices pair with a QR code and only talk to each other.
-- **Direct whenever possible.** On the same network, your data does not leave it. If two networks do not let the devices reach each other, public relays run by [iroh](https://github.com/n0-computer/iroh) pass on the encrypted data, which they cannot read.
+- **Direct whenever possible.** On the same network, what you send does not leave it. If two networks do not let the devices reach each other, public relays run by [iroh](https://github.com/n0-computer/iroh) pass on the encrypted data, which they cannot read.
+- **What does go out.** To find each other from anywhere, the devices publish their public key and the relay they use on iroh's lookup servers, also while they are at home. That is never your name, your files or your messages.
 - **You decide what is shared.** The phone only sees the PC folders that you choose, read-only and behind its screen lock.
 
 ## Build it yourself

@@ -158,7 +158,9 @@ fn close_when_left(window: &WebviewWindow) {
                     .is_ok_and(|window| system::is_in_front(window.0));
                 let stays = panel.label() == PANEL && PINNED.load(Ordering::Relaxed);
                 if visible && !front && !stays {
-                    *CLOSED.lock().unwrap() = Some(Instant::now());
+                    if panel.label() == PANEL {
+                        *CLOSED.lock().unwrap() = Some(Instant::now());
+                    }
                     let _ = panel.destroy();
                 }
             });
@@ -309,12 +311,16 @@ fn place_panel(window: &WebviewWindow, height: f64) -> tauri::Result<()> {
     let area = monitor.work_area();
     let (left, top) = (f64::from(area.position.x), f64::from(area.position.y));
     let (width, room) = (f64::from(area.size.width), f64::from(area.size.height));
-    let height = height.clamp(120.0, room / scale - 2.0 * GAP);
+    let height = height.min(room / scale - 2.0 * GAP).max(120.0);
     let (w, h, gap) = (PANEL_WIDTH * scale, height * scale, GAP * scale);
     let anchor = anchor.unwrap_or(PhysicalPosition::new(f64::MAX, f64::MAX));
     // The taskbar can be at any edge, so stay next to the icon but inside the free area.
-    let x = (anchor.x - w / 2.0).clamp(left + gap, left + width - w - gap);
-    let y = (anchor.y - h / 2.0).clamp(top + gap, top + room - h - gap);
+    let x = (anchor.x - w / 2.0)
+        .min(left + width - w - gap)
+        .max(left + gap);
+    let y = (anchor.y - h / 2.0)
+        .min(top + room - h - gap)
+        .max(top + gap);
     window.set_size(LogicalSize::new(PANEL_WIDTH, height))?;
     window.set_position(PhysicalPosition::new(x, y))
 }

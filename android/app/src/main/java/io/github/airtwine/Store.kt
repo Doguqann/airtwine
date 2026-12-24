@@ -36,7 +36,7 @@ class Store(private val context: Context) {
     /** The identity of this phone. A thief of the file alone gets nothing: its key never leaves the chip. */
     fun secret(): ByteArray {
         val file = file("key")
-        read(file)?.let { saved ->
+        read(file)?.takeIf { it.size > IV }?.let { saved ->
             try {
                 val cipher = Cipher.getInstance(AES)
                 cipher.init(Cipher.DECRYPT_MODE, chipKey(), GCMParameterSpec(128, saved, 0, IV))

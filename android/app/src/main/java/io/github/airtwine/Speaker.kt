@@ -54,8 +54,9 @@ class Speaker(private val context: Context) {
         if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
         context.registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         lock.acquire()
-        val track = track()
+        var opened: AudioTrack? = null
         try {
+            val track = track().also { opened = it }
             track.play()
             thread().use { thread ->
                 withContext(thread) {
@@ -71,7 +72,7 @@ class Speaker(private val context: Context) {
                 }
             }
         } finally {
-            track.release()
+            opened?.release()
             lock.release()
             context.unregisterReceiver(unplugged)
             audio.abandonAudioFocusRequest(focus)

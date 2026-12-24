@@ -9,7 +9,7 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use airtwine_core::{
@@ -148,7 +148,7 @@ impl Action {
     }
 
     /// Everything but a command, which takes longer and has something to say.
-    fn act(&self) -> Result<(), &'static str> {
+    fn act(&self, stop: &Arc<AtomicBool>) -> Result<(), &'static str> {
         match self {
             Self::Keys { keys } => input::chord(keys),
             Self::Open { what } => {
@@ -163,20 +163,32 @@ impl Action {
                 tracing::warn!("microphone: {err}");
                 "failed"
             })?,
-            Self::Wait { time } => thread::sleep(Duration::from_millis((*time).min(MAX_WAIT))),
+            Self::Wait { time } => {
+                let start = Instant::now();
+                let time = Duration::from_millis((*time).min(MAX_WAIT));
+                while !stop.load(Ordering::Relaxed) {
+                    let left = time.saturating_sub(start.elapsed());
+                    if left.is_zero() {
+                        break;
+                    }
+                    thread::sleep(left.min(Duration::from_millis(100)));
+                }
+            }
             Self::Steps { steps } => {
                 for step in steps {
+                    if stop.load(Ordering::Relaxed) {
+                        return Err("stopped");
+                    }
                     match step {
                         // One inside the other could go on forever.
                         Self::Steps { .. } => return Err("failed"),
                         Self::Command(script) => {
-                            let never = Arc::new(AtomicBool::new(false));
-                            let ending = commands::run(script, &[], &never, |_| {});
+                            let ending = commands::run(script, &[], stop, |_| {});
                             if !matches!(ending, Ok(Ending::Good)) {
                                 return Err("failed");
                             }
                         }
-                        _ => step.act()?,
+                        _ => step.act(stop)?,
                     }
                 }
             }
@@ -265,7 +277,8 @@ impl App {
                     app.say(from, run, format!("{err:#}"), Ending::None);
                     Ending::Failed
                 }),
-                None => match system::with_com(|| action.act()) {
+                None => match system::with_com(|| action.act(&stop)) {
+                    _ if stop.load(Ordering::Relaxed) => Ending::Stopped,
                     Ok(()) => Ending::Good,
                     Err(_) => Ending::Failed,
                 },
@@ -381,4 +394,26 @@ pub fn allow_control(app: Shared<'_>, id: &str, yes: bool) -> Answer {
     let id: DeviceId = id.parse().map_err(|_| "failed")?;
     app.allow_control(id, yes);
     Ok("ok")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_can_be_stopped() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let wait = || Action::Wait { time: MAX_WAIT };
+        let steps = Action::Steps {
+            steps: vec![wait(), wait()],
+        };
+        let start = Instant::now();
+        let later = stop.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            later.store(true, Ordering::Relaxed);
+        });
+        assert_eq!(steps.act(&stop), Err("stopped"));
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
 }

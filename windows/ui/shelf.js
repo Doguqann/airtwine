@@ -1,5 +1,5 @@
 /** The box that this computer and the phones have in common. */
-import { act, day, fileIcon, h, icon, iconButton, invoke, large, listen, size, time } from "./common.js";
+import { act, address, day, fileIcon, h, icon, iconButton, invoke, large, listen, size, time } from "./common.js";
 import { T } from "./strings.js";
 
 let all = [];
@@ -56,8 +56,7 @@ function card(item) {
   let what = T.openFile;
   let go = run("open_shelved");
   if (item.kind === "link") {
-    const url = new URL(item.url);
-    name = url.hostname.replace(/^www\./, "") + decodeURI(url.pathname + url.search).replace(/^\/$/, "");
+    name = address(item.url).join("");
     tools.unshift(iconButton("copy", T.copy, run("copy_shelved")));
   } else {
     picture = fileIcon(item.name);

@@ -58,7 +58,7 @@ async function look() {
   } catch (word) {
     if (mine !== round) return;
     // The folder was deleted, or the switch on the phone is off by now.
-    if (word === "file-gone" && path.length) return enter([]);
+    if (word === "phone-file-gone" && path.length) return enter([]);
     folder = null;
     empty(word);
   }

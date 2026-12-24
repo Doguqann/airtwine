@@ -34,6 +34,7 @@ pub struct Text {
     pub control_wanted: fn(&str) -> String,
     pub control_hint: &'static str,
     pub too_many: &'static str,
+    pub typed: &'static str,
     pub first_page: &'static str,
     pub first_tiles: [&'static str; 9],
 }
@@ -96,6 +97,7 @@ static TR: Text = Text {
     control_wanted: |name| format!("{name} bu bilgisayarı yönetmek istiyor"),
     control_hint: "İzin vermek için dokun.",
     too_many: "Aynı anda çok fazla komut çalışıyor.",
+    typed: "yazı",
     first_page: "Genel",
     first_tiles: [
         "Önceki",
@@ -135,6 +137,7 @@ static EN: Text = Text {
     control_wanted: |name| format!("{name} wants to control this computer"),
     control_hint: "Click to allow it.",
     too_many: "Too many commands are running.",
+    typed: "text",
     first_page: "General",
     first_tiles: [
         "Previous",
