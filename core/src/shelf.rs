@@ -492,7 +492,7 @@ impl Inner {
         };
         // The other side may have started anew while this one still tries.
         if self.shelf.state.lock().unwrap().going.insert((peer.id, id)) {
-            let transfer = Files::send_item(self, peer.clone(), source, id);
+            let transfer = Files::send_item(self, peer.clone(), source, id, String::new());
             // Whoever asked saw how large it is.
             self.files.allow_relay(transfer);
         }

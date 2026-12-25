@@ -17,7 +17,7 @@ Dosya gönder, mesaja yanıt ver, linke kaldığın yerden bak. Airtwine iki cih
 ## Neler yapar
 
 - **Her şeyi gönderir.** Dosya, fotoğraf, link, yazı ve pano, iki yönde. Yarım kalan aktarım kaldığı yerden sürer.
-- **Telefonunu bilgisayara getirir.** Yanıt yazabildiğin bildirimler, SMS'ler, fotoğraflar ve dosyalar. Arayanı görür, açar ya da reddedersin. Aramanın sesi telefonda kalır.
+- **Telefonunu bilgisayara getirir.** Yanıt yazabildiğin bildirimler, fotoğraflar ve dosyalar. Arayanı görür, açar ya da reddedersin. Aramanın sesi telefonda kalır.
 - **Bilgisayarı uzaktan yönetir.** Telefon dokunmatik yüzey, klavye, sunum kumandası ve kendi seçtiğin butonlardan bir panel olur.
 - **Kâğıdı tarar.** Telefon sayfayı bulur, düzeltir ve PDF olarak gönderir. Bilgisayar basılı sayfayı internetsiz, gerçek yazıya çevirir.
 - **Ortak kutu tutar.** Notlar, linkler ve dosyalar bütün cihazlarında aynıdır.
@@ -44,7 +44,7 @@ Dosya gönder, mesaja yanıt ver, linke kaldığın yerden bak. Airtwine iki cih
 2. İkisini de kur. Airtwine mağazada olmadığı için Windows ve Android tanımadığını söyleyip uyarır.
 3. Bilgisayarda **Cihaz ekle**'ye bas, çıkan kodu telefonla okut.
 
-Bildirimler ve mesajlar gibi izin isteyen her şey, telefondaki Ayarlar'dan izin verene kadar kapalıdır. Uygulama telefonun ya da Windows'un dili Türkçeyse Türkçe, değilse İngilizce açılır. Dili Ayarlar'dan değiştirebilirsin.
+Bildirimler ve fotoğraflar gibi izin isteyen her şey, telefondaki Ayarlar'dan izin verene kadar kapalıdır. Uygulama telefonun ya da Windows'un dili Türkçeyse Türkçe, değilse İngilizce açılır. Dili Ayarlar'dan değiştirebilirsin.
 
 > [!NOTE]
 > Airtwine yeni bir uygulama. Şimdiye kadar Galaxy A32, Windows 11 ve sanal bir Android telefonla kullanıldı, başka cihazlarda sorun çıkabilir. Bulursan [yaz](https://github.com/Doguqann/airtwine/issues).

@@ -40,6 +40,7 @@ abstract class QuickActivity : ComponentActivity() {
             startActivity(Intent(this, MainActivity::class.java))
             return null
         }
+        LinkService.start(this)
         if (computers.size == 1) return computers[0]
         val chosen = CompletableDeferred<Computer?>()
         setContent {

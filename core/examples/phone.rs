@@ -2,6 +2,7 @@
 //!
 //! phone FOLDER [CODE]   then on the keyboard: `text ...`, `link ...`, `file PATH`,
 //! `picture PATH`, `battery PERCENT [charging] [hot]`, `call on|off`, `notice KEY|APP|WHO|TEXT`,
+//! `news KEY|APP|TITLE|TEXT`, `gone KEY`,
 //! `media TITLE|ARTIST|playing|paused`, `command PLAYER play|pause|next|seek MS|volume N`, `listen FILE`,
 //! `quit`
 
@@ -111,7 +112,7 @@ async fn main() -> anyhow::Result<()> {
                         tokio::spawn(async move {
                             let mut all = Vec::new();
                             while let Some(piece) = listener.next().await {
-                                all.extend_from_slice(&piece);
+                                all.extend_from_slice(&piece.samples);
                                 let _ = fs::write(&path, &all);
                             }
                             println!("heard {} bytes", all.len());
@@ -137,7 +138,7 @@ async fn main() -> anyhow::Result<()> {
                 )
                 .await
             ),
-            "notice" => {
+            "notice" | "news" => {
                 let parts: Vec<_> = rest.split('|').map(str::to_owned).collect();
                 let [key, app, who, text] = parts.try_into().expect("four parts");
                 let time = SystemTime::UNIX_EPOCH.elapsed()?.as_millis() as u64;
@@ -148,11 +149,22 @@ async fn main() -> anyhow::Result<()> {
                     title: who.clone(),
                     text: text.clone(),
                     time,
-                    can_reply: true,
-                    lines: vec![NoticeLine { who, text, time }],
+                    can_reply: command == "notice",
+                    lines: match command {
+                        "notice" => vec![NoticeLine { who, text, time }],
+                        _ => Vec::new(),
+                    },
                     ..Default::default()
                 };
                 println!("{:?}", node.send(computer, Content::Notice(notice)).await);
+            }
+            "gone" => {
+                let time = SystemTime::UNIX_EPOCH.elapsed()?.as_millis() as u64;
+                let key = rest.to_owned();
+                println!(
+                    "{:?}",
+                    node.send(computer, Content::NoticeGone { key, time }).await
+                );
             }
             "media" => {
                 let parts: Vec<_> = rest.split('|').collect();

@@ -404,6 +404,14 @@ pub fn raise_volume(least: f32) -> windows::core::Result<Loudness> {
     }
 }
 
+pub fn unmute() -> windows::core::Result<()> {
+    // SAFETY: as above.
+    unsafe {
+        let volume: IAudioEndpointVolume = default_device()?.Activate(CLSCTX_ALL, None)?;
+        volume.SetMute(false, std::ptr::null())
+    }
+}
+
 pub fn restore_volume(before: Loudness) {
     // SAFETY: as above.
     let done = unsafe {

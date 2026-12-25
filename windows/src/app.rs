@@ -44,6 +44,10 @@ use crate::{
 const INVITATION: Duration = Duration::from_secs(120);
 /// Without a touch for that long, nobody sits here any more.
 const STILL_THERE: Duration = Duration::from_secs(120);
+/// Notifications from while a phone was away that are shown one by one.
+const MOST_MISSED: usize = 3;
+/// Notifications of a phone that is gone for longer than that are deleted here.
+const KEEP_NOTICES: Duration = Duration::from_secs(600);
 const LOOK_FOR_USE: Duration = Duration::from_secs(10);
 const RING: Duration = Duration::from_secs(120);
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -79,6 +83,10 @@ pub struct App {
     pub covers: Mutex<HashMap<DeviceId, VecDeque<u64>>>,
     /// What plays on the phones.
     pub playing: Mutex<HashMap<DeviceId, Playing>>,
+    /// Since when, in milliseconds, until the phone has told what it shows. Only phones that were here before.
+    away: Mutex<HashMap<DeviceId, Option<u64>>>,
+    /// Grows with every change, so that a timer knows whether anything happened meanwhile.
+    comings: Mutex<HashMap<DeviceId, u64>>,
     batteries: Mutex<HashMap<DeviceId, Battery>>,
 
     pub controls: Controls,
@@ -87,9 +95,13 @@ pub struct App {
     pub focus_until: Mutex<Option<u64>>,
     pub listeners: Mutex<Vec<DeviceId>>,
     pub recording: AtomicBool,
+    /// The program ends, so nothing begins any more.
+    pub ending: AtomicBool,
     pub shelf_changed: Notify,
     /// Dropped files go into the common box.
     pub shelf_open: AtomicBool,
+    /// Dropped files go into this folder of a phone.
+    pub folder_open: Mutex<Option<(DeviceId, String)>>,
     /// A phone looks for this computer, which rings.
     pub sought_by: Mutex<Option<(DeviceId, Instant)>>,
     pub volume_before: Mutex<Option<Loudness>>,
@@ -195,6 +207,8 @@ impl App {
             my_media: Mutex::default(),
             covers: Mutex::default(),
             playing: Mutex::default(),
+            away: Mutex::default(),
+            comings: Mutex::default(),
             batteries: Mutex::default(),
             controls: Controls::default(),
             watchers: Watchers::default(),
@@ -202,8 +216,10 @@ impl App {
             focus_until: Mutex::default(),
             listeners: Mutex::default(),
             recording: AtomicBool::default(),
+            ending: AtomicBool::default(),
             shelf_changed: Notify::new(),
             shelf_open: AtomicBool::new(false),
+            folder_open: Mutex::default(),
             sought_by: Mutex::default(),
             volume_before: Mutex::default(),
             boards,
@@ -403,12 +419,24 @@ impl App {
                 }
             }
             Event::Offline { id, .. } => {
+                // Of several outages in a row the first one counts.
+                let mut away = self.away.lock().unwrap();
+                away.entry(id).or_default().get_or_insert_with(lost_since);
+                drop(away);
                 self.ringing.lock().unwrap().remove(&id);
                 self.playing.lock().unwrap().remove(&id);
                 self.playing_changed();
                 self.call_lost(id);
+                self.forget_notices_later(id);
             }
             Event::Online { id, .. } => {
+                // An app that ended without a word is back before anybody noticed.
+                let mut away = self.away.lock().unwrap();
+                away.entry(id)
+                    .and_modify(|since| _ = since.get_or_insert_with(lost_since))
+                    .or_default();
+                drop(away);
+                self.came_or_went(id);
                 self.covers.lock().unwrap().remove(&id);
                 self.share_media(Some(id));
                 self.share_board(Some(id));
@@ -444,10 +472,6 @@ impl App {
             }
             Event::Ring { id, on: true } => self.on_found_me(id, true),
             Event::Lock { .. } => finding::lock(),
-            Event::TextsChanged { id } => {
-                let _ = self.handle.emit("texts", id.to_string());
-                return;
-            }
             Event::Watch { id, on } => return self.on_watch(id, on),
             Event::Link { id, url } => {
                 system::open(url.as_ref());
@@ -468,13 +492,27 @@ impl App {
             Event::Transfer(transfer) => self.on_transfer(&transfer),
             Event::Notice { id, notice } => self.on_notice(id, notice),
             Event::Notices { id, all } => {
-                let gone = self.board.lock().unwrap().replace(id, all);
+                let (gone, fresh) = self.board.lock().unwrap().replace(id, all);
                 gone.iter().for_each(|id| self.forget_toast(id));
                 self.notices_changed();
+                // What came while the phone was away. Older ones have been seen by now.
+                let since = self
+                    .away
+                    .lock()
+                    .unwrap()
+                    .get_mut(&id)
+                    .and_then(Option::take);
+                if let Some(since) = since {
+                    let missed: Vec<_> = fresh.into_iter().filter(|n| n.time >= since).collect();
+                    let first = missed.len().saturating_sub(MOST_MISSED);
+                    for notice in missed.into_iter().skip(first) {
+                        self.announce(id, notice);
+                    }
+                }
             }
             Event::NoticeGone { id, key, .. } => {
                 let id = id_of(id, &key);
-                self.board.lock().unwrap().remove(&id);
+                self.board.lock().unwrap().close(&id);
                 self.forget_toast(&id);
                 self.notices_changed();
             }
@@ -506,10 +544,19 @@ impl App {
     }
 
     fn on_notice(self: &Arc<Self>, device: DeviceId, notice: Notice) {
-        let id = id_of(device, &notice.key);
         let fresh = self.board.lock().unwrap().put(device, notice.clone());
         self.notices_changed();
-        if !fresh || windows::is_reading(&self.handle, &id, self) {
+        if fresh {
+            self.announce(device, notice);
+        } else {
+            tracing::info!("only in the list: nothing new in it");
+        }
+    }
+
+    /// Shows it on the screen, unless something speaks against that.
+    fn announce(self: &Arc<Self>, device: DeviceId, notice: Notice) {
+        let id = id_of(device, &notice.key);
+        if windows::is_reading(&self.handle, &id, self) {
             return;
         }
         let choices = self.choices();
@@ -548,7 +595,7 @@ impl App {
             from: &notice.app_name,
             picture: picture.as_deref(),
             can_reply: notice.can_reply,
-            can_mute: true,
+            mutes: &mutes_for(&notice.app_name, !notice.lines.is_empty()),
             id: &id,
             silent: false,
             ..Default::default()
@@ -559,7 +606,7 @@ impl App {
             let (app, id) = (app.clone(), clicked_id.clone());
             match clicked {
                 Clicked::Open | Clicked::Answer(_) => app.show_notice(id),
-                Clicked::Mute => drop(app.mute(&id, Kind::Person, "hour")),
+                Clicked::Mute(kind, how_long) => drop(app.mute(&id, kind, how_long)),
                 Clicked::Reply(text) => {
                     async_runtime::spawn(async move {
                         if app.reply(&id, text.clone()).await.is_err() {
@@ -580,6 +627,28 @@ impl App {
     fn forget_toast(&self, id: &str) {
         system::remove_toast(id);
         self.store.remove_picture(id);
+    }
+
+    fn came_or_went(&self, id: DeviceId) -> u64 {
+        let mut comings = self.comings.lock().unwrap();
+        let count = comings.entry(id).or_default();
+        *count += 1;
+        *count
+    }
+
+    /// Unless the phone is back by then.
+    fn forget_notices_later(self: &Arc<Self>, id: DeviceId) {
+        let (app, before) = (self.clone(), self.came_or_went(id));
+        async_runtime::spawn(async move {
+            tokio::time::sleep(KEEP_NOTICES).await;
+            if app.comings.lock().unwrap().get(&id) != Some(&before) {
+                return;
+            }
+            let gone = app.board.lock().unwrap().remove_device(id);
+            tracing::info!("{} notifications of a phone that left", gone.len());
+            gone.iter().for_each(|id| app.forget_toast(id));
+            app.notices_changed();
+        });
     }
 
     fn notices_changed(&self) {
@@ -676,6 +745,10 @@ impl App {
                 });
             }
         }
+        if !transfer.incoming && matches!(transfer.state, TransferState::Finished { .. }) {
+            // It may be in the folder that is open.
+            let _ = self.handle.emit("sent", ());
+        }
         if FileState::from(&transfer.state).is_over() {
             self.history_changed.notify_one();
         }
@@ -715,11 +788,16 @@ impl App {
     }
 
     pub fn send_files(&self, device: DeviceId, paths: Vec<PathBuf>) {
+        self.send_files_into(device, paths, "");
+    }
+
+    /// `folder` is one on the phone, or empty for its downloads.
+    pub fn send_files_into(&self, device: DeviceId, paths: Vec<PathBuf>, folder: &str) {
         let Some(node) = self.node.get() else { return };
         for path in paths {
             match open_source(&path) {
                 Ok(source) => {
-                    if let Ok(id) = node.send_file(device, source) {
+                    if let Ok(id) = node.send_file_into(device, source, folder.to_owned()) {
                         self.items.lock().unwrap().set_path(&id.to_string(), path);
                     }
                 }
@@ -837,7 +915,6 @@ fn describe(event: &Event) -> String {
         | Event::AnswerCall { .. }
         | Event::Health { .. } => "for a phone".to_owned(),
         Event::Watch { on, .. } => format!("looks at the health: {on}"),
-        Event::TextsChanged { .. } => "text messages changed".to_owned(),
         Event::Listening { on, .. } => format!("hears the computer: {on}"),
         Event::ShelfSaved(items) => format!("box of {} bytes", items.len()),
         Event::ShelfChanged => "box changed".to_owned(),
@@ -892,6 +969,29 @@ pub fn state(app: Shared<'_>) -> Snapshot {
 #[tauri::command]
 pub fn select(app: Shared<'_>, id: &str) {
     *app.selected.lock().unwrap() = id.parse().ok();
+}
+
+/// What stands behind the three dots. The title of anything but a conversation is different every time,
+/// so only the whole app can be quiet there.
+fn mutes_for(app: &str, is_talk: bool) -> Vec<(Kind, &'static str, String)> {
+    let named = |text: &str| text.replace("{}", app);
+    if is_talk {
+        vec![
+            (Kind::Person, "hour", TEXT.mute_talk_hour.to_owned()),
+            (Kind::Person, "always", TEXT.mute_talk.to_owned()),
+            (Kind::App, "always", named(TEXT.mute_app)),
+        ]
+    } else {
+        vec![
+            (Kind::App, "hour", named(TEXT.mute_app_hour)),
+            (Kind::App, "always", named(TEXT.mute_app)),
+        ]
+    }
+}
+
+/// It takes a while to notice that a phone is gone.
+fn lost_since() -> u64 {
+    crate::items::now().saturating_sub(60_000)
 }
 
 #[tauri::command]
@@ -1088,6 +1188,14 @@ pub async fn dismiss_notice(app: Shared<'_>, id: String) -> Answer {
         board.remove(&id);
     }
     app.forget_toast(&id);
+    app.notices_changed();
+    Ok("ok")
+}
+
+/// Deletes what is no longer on the phone.
+#[tauri::command]
+pub fn tidy_notices(app: Shared<'_>) -> Answer {
+    app.board.lock().unwrap().tidy();
     app.notices_changed();
     Ok("ok")
 }

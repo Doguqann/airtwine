@@ -31,19 +31,17 @@ use crate::{
     control::{self, Controller},
     files::{FileSource, Files, Transfer},
     gallery::{Album, Gallery},
-    inbox::{Inbox, Letters},
     pairing::{Invitation, Ticket, code},
     proto::{
         Answer, AnswerCall, Battery, Board, Body, Call, Clipboard, DeviceKind, Empty,
         FileCancelled, Focus, Health, Hello, InUse, InputAction, Link, Listen, Listing, Media,
-        MediaAction, MediaCommand, Message, MorePhotos, MoreTexts, MoreThreads, NewName, Notice,
-        NoticeKey, NoticeReply, Notices, Output, PageId, PairRequest, PhotoId, Photos, Pressed,
-        Refusal, Reply, Ring, Run, SendText, SharedPath, ShelfId, Slides, Texts, Threads, VERSION,
-        Watch,
+        MediaAction, MediaCommand, Message, MorePhotos, NewName, Notice, NoticeKey, NoticeReply,
+        Notices, Output, PageId, PairRequest, PhotoId, Photos, Pressed, Refusal, Reply, Ring, Run,
+        SharedPath, ShelfId, Slides, VERSION, Watch,
     },
     shared::{Shared, SharedFolder},
     shelf::{Shelf, ShelfEntry},
-    sound::{self, Listener, Stage},
+    sound::{self, Listener, Played, Stage},
     wire,
 };
 
@@ -266,10 +264,6 @@ pub enum Event {
     Lock {
         id: EndpointId,
     },
-    /// The computer may show old text messages now.
-    TextsChanged {
-        id: EndpointId,
-    },
     /// What to give back in [`Config::shelf_items`]. People keep private things in there.
     ShelfSaved(Vec<u8>),
     /// See [`Node::shelf`]. Also comes while a file is on its way.
@@ -357,7 +351,6 @@ pub enum Content {
     Watch(bool),
     Health(Health),
     Lock,
-    TextsChanged,
     /// Seconds without interruptions, 0 to end them.
     Focus(u32),
 }
@@ -444,7 +437,6 @@ pub(crate) struct Inner {
     shared: Shared,
     album: Album,
     pub stage: Stage,
-    letters: Letters,
     /// Remembered, so that hosts can call from any thread.
     runtime: tokio::runtime::Handle,
     stop: CancellationToken,
@@ -513,7 +505,6 @@ impl Node {
             shared: Shared::default(),
             album: Album::default(),
             stage: Stage::default(),
-            letters: Letters::default(),
             runtime: tokio::runtime::Handle::current(),
             stop: CancellationToken::new(),
         });
@@ -714,7 +705,6 @@ impl Node {
             Content::Watch(on) => (Body::Watch(Watch { on }), None),
             Content::Health(health) => (Body::Health(health), None),
             Content::Lock => (Body::Lock(Empty {}), None),
-            Content::TextsChanged => (Body::TextsChanged(Empty {}), None),
             Content::Focus(seconds) => (Body::Focus(Focus { seconds }), None),
         };
         if body.encoded_len() > wire::MAX_MESSAGE - 64 {
@@ -741,10 +731,17 @@ impl Node {
 
     /// A stream that stays open.
     async fn stream(&self, id: EndpointId, body: Body) -> Result<(Outgoing, Incoming), Error> {
-        let peer = self.inner.peer(id)?;
-        let session = peer.current().ok_or(Error::Offline)?;
+        let session = self.inner.peer(id)?.current().ok_or(Error::Offline)?;
+        self.stream_on(&*session.carrier, body).await
+    }
+
+    async fn stream_on(
+        &self,
+        carrier: &dyn Carrier,
+        body: Body,
+    ) -> Result<(Outgoing, Incoming), Error> {
         let asked = timeout(REQUEST, async {
-            let (mut send, mut recv) = session.carrier.open(Priority::Input).await?;
+            let (mut send, mut recv) = carrier.open(Priority::Input).await?;
             wire::write(&mut send, &message(body)).await?;
             let answer = wire::read::<Reply>(&mut recv).await?.accepted();
             anyhow::Ok((send, recv, answer))
@@ -759,15 +756,32 @@ impl Node {
 
     /// What the other device plays. Fails with [`Refusal::NotAllowed`] until the person there says yes.
     pub async fn listen(&self, id: EndpointId, compressed: bool) -> Result<Listener, Error> {
-        let body = Body::Listen(Listen { compressed });
-        let (send, recv) = self.stream(id, body).await?;
-        Ok(Listener::new(&self.inner, send, recv))
+        let carrier = self
+            .inner
+            .peer(id)?
+            .current()
+            .ok_or(Error::Offline)?
+            .carrier;
+        let session = rand::random::<u32>().max(1);
+        // The first packets can overtake the answer.
+        let packets = carrier.caught();
+        let body = Body::Listen(Listen {
+            compressed,
+            session,
+        });
+        let stream = self.stream_on(&*carrier, body).await?;
+        Ok(Listener::new(
+            &self.inner,
+            carrier,
+            packets,
+            stream,
+            session,
+        ))
     }
 
-    /// For everyone who listens: 16 bits left and right, [`SOUND_RATE`](crate::SOUND_RATE) times
-    /// per second.
-    pub fn play(&self, sound: Vec<u8>) {
-        self.inner.stage.play(sound);
+    /// For everyone who listens.
+    pub fn play(&self, played: Played) {
+        self.inner.stage.play(played);
     }
 
     pub fn listeners(&self) -> usize {
@@ -872,31 +886,6 @@ impl Node {
         Ok(())
     }
 
-    /// Lets the other device read and write text messages. `None` ends that.
-    pub fn show_inbox(&self, inbox: Option<Arc<dyn Inbox>>) {
-        self.inner.letters.set(inbox);
-    }
-
-    pub async fn threads(&self, id: EndpointId, wanted: MoreThreads) -> Result<Threads, Error> {
-        match self.ask(id, Body::MoreThreads(wanted)).await? {
-            Answer::Threads(threads) => Ok(threads),
-            _ => Err(Error::Refused(Refusal::Unknown)),
-        }
-    }
-
-    pub async fn texts(&self, id: EndpointId, wanted: MoreTexts) -> Result<Texts, Error> {
-        match self.ask(id, Body::MoreTexts(wanted)).await? {
-            Answer::Texts(texts) => Ok(texts),
-            _ => Err(Error::Refused(Refusal::Unknown)),
-        }
-    }
-
-    /// Lets the phone send a text message.
-    pub async fn send_text(&self, id: EndpointId, text: SendText) -> Result<(), Error> {
-        self.ask(id, Body::SendText(text)).await?;
-        Ok(())
-    }
-
     async fn ask(&self, id: EndpointId, body: Body) -> Result<Answer, Error> {
         let session = self.inner.peer(id)?.current().ok_or(Error::Offline)?;
         match request(&session, &message(body)).await {
@@ -912,6 +901,17 @@ impl Node {
     pub fn send_file(&self, id: EndpointId, source: FileSource) -> Result<u64, Error> {
         let peer = self.inner.peer(id)?;
         Ok(Files::send(&self.inner, peer, source))
+    }
+
+    /// Into a folder of [`Node::list`]. Fails later when that may not be changed.
+    pub fn send_file_into(
+        &self,
+        id: EndpointId,
+        source: FileSource,
+        folder: String,
+    ) -> Result<u64, Error> {
+        let peer = self.inner.peer(id)?;
+        Ok(Files::send_item(&self.inner, peer, source, 0, folder))
     }
 
     pub fn cancel_transfer(&self, transfer: u64) {
@@ -1476,7 +1476,7 @@ impl Inner {
             let Ok((mut send, mut recv)) = carrier.accept().await else {
                 return;
             };
-            let (inner, peer) = (self.clone(), peer.clone());
+            let (inner, peer, carrier) = (self.clone(), peer.clone(), carrier.clone());
             // Not tied to the connection: a file has to report that it was interrupted. Everything
             // else ends by itself when its stream does.
             self.spawn(async move {
@@ -1497,9 +1497,20 @@ impl Inner {
                         }
                         return;
                     }
-                    Some(Body::Listen(Listen { compressed })) if inner.may_control(peer.id) => {
+                    Some(Body::Listen(Listen {
+                        compressed,
+                        session,
+                    })) if inner.may_control(peer.id) => {
                         if wire::write(&mut send, &Reply::done()).await.is_ok() {
-                            sound::send(&inner, &peer, send, recv, compressed).await;
+                            sound::send(
+                                &inner,
+                                &peer,
+                                &*carrier,
+                                (send, recv),
+                                compressed,
+                                session,
+                            )
+                            .await;
                         }
                         return;
                     }
@@ -1535,25 +1546,6 @@ impl Inner {
                             Err(why) => why.into(),
                         }
                     }
-                    Some(Body::MoreThreads(wanted)) => {
-                        match inner.on_letters(move |inbox| inbox.threads(wanted)).await {
-                            Ok(threads) => Answer::Threads(threads).into(),
-                            Err(why) => why.into(),
-                        }
-                    }
-                    Some(Body::MoreTexts(wanted)) => {
-                        match inner.on_letters(move |inbox| inbox.texts(wanted)).await {
-                            Ok(texts) => Answer::Texts(texts).into(),
-                            Err(why) => why.into(),
-                        }
-                    }
-                    // Never twice, not even when the answer got lost.
-                    Some(Body::SendText(text)) if peer.is_new(message.id) => {
-                        match inner.on_letters(move |inbox| inbox.send(text)).await {
-                            Ok(()) => Reply::done(),
-                            Err(why) => why.into(),
-                        }
-                    }
                     Some(Body::Fetch(_) | Body::FetchPhoto(_)) if peer.is_new(message.id) => {
                         let source = match message.body {
                             Some(Body::Fetch(SharedPath { path })) => {
@@ -1585,21 +1577,12 @@ impl Inner {
     }
 
     /// A disk can take its time, above all one that has to start turning.
-    async fn on_disk<T: Send + 'static>(
+    pub(crate) async fn on_disk<T: Send + 'static>(
         self: &Arc<Self>,
         what: impl FnOnce(&Shared) -> Result<T, Refusal> + Send + 'static,
     ) -> Result<T, Refusal> {
         let inner = self.clone();
         let done = tokio::task::spawn_blocking(move || what(&inner.shared)).await;
-        done.unwrap_or(Err(Refusal::Unknown))
-    }
-
-    async fn on_letters<T: Send + 'static>(
-        self: &Arc<Self>,
-        what: impl FnOnce(&Letters) -> Result<T, Refusal> + Send + 'static,
-    ) -> Result<T, Refusal> {
-        let inner = self.clone();
-        let done = tokio::task::spawn_blocking(move || what(&inner.letters)).await;
         done.unwrap_or(Err(Refusal::Unknown))
     }
 
@@ -1693,7 +1676,6 @@ impl Inner {
             Body::Watch(Watch { on }) => self.emit(Event::Watch { id, on }),
             Body::Health(health) => self.emit(Event::Health { id, health }),
             Body::Lock(_) => self.emit(Event::Lock { id }),
-            Body::TextsChanged(_) => self.emit(Event::TextsChanged { id }),
             Body::Focus(Focus { seconds }) => self.emit(Event::Focus { id, seconds }),
             Body::Battery(_)
             | Body::Clipboard(_)
@@ -1713,10 +1695,7 @@ impl Inner {
             | Body::Fetch(_)
             | Body::MorePhotos(_)
             | Body::Preview(_)
-            | Body::FetchPhoto(_)
-            | Body::MoreThreads(_)
-            | Body::MoreTexts(_)
-            | Body::SendText(_) => {
+            | Body::FetchPhoto(_) => {
                 return Refusal::Unsupported.into();
             }
         }

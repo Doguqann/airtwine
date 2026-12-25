@@ -79,13 +79,14 @@ fn build_main(app: &Arc<App>) -> tauri::Result<()> {
         if let WindowEvent::Destroyed = event {
             app.nobody_reads();
             app.shelf_open.store(false, Ordering::Relaxed);
+            app.folder_open.lock().unwrap().take();
         }
-        take_files(&app, event, app.shelf_open.load(Ordering::Relaxed));
+        take_files(&app, event, true);
     });
     Ok(())
 }
 
-fn take_files(app: &Arc<App>, event: &WindowEvent, shelf: bool) {
+fn take_files(app: &Arc<App>, event: &WindowEvent, main: bool) {
     if let WindowEvent::DragDrop(drop) = event {
         let over = matches!(
             drop,
@@ -95,8 +96,11 @@ fn take_files(app: &Arc<App>, event: &WindowEvent, shelf: bool) {
             let _ = app.handle.emit("drag", over);
         }
         if let DragDropEvent::Drop { paths, .. } = drop {
-            if shelf {
+            let folder = app.folder_open.lock().unwrap().clone();
+            if main && app.shelf_open.load(Ordering::Relaxed) {
                 app.shelve_files(paths.clone());
+            } else if let Some((device, folder)) = folder.filter(|_| main) {
+                app.send_files_into(device, paths.clone(), &folder);
             } else {
                 app.send_to_target(paths.clone());
             }

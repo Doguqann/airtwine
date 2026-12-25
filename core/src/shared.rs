@@ -48,6 +48,16 @@ impl Place {
         }
         Ok(trash)
     }
+
+    fn takes_files(&self) -> Result<(), Refusal> {
+        if self.trash.is_none() {
+            return Err(Refusal::NotAllowed);
+        }
+        if self.is_in_trash() || self.path.starts_with(self.root.join("Android")) {
+            return Err(Refusal::Invalid);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -88,7 +98,18 @@ impl Shared {
             entries,
             more,
             trash: place.is_in_trash(),
+            open: place.takes_files().is_ok(),
         })
+    }
+
+    /// The folder on the disk that the other device wants to put a file into.
+    pub fn target(&self, path: &str) -> Result<PathBuf, Refusal> {
+        let place = self.find(path)?;
+        place.takes_files()?;
+        if !place.path.is_dir() {
+            return Err(Refusal::Invalid);
+        }
+        Ok(place.path)
     }
 
     /// Gives a file or a folder another name.
@@ -355,6 +376,22 @@ mod tests {
         }
         assert!(dir.path().join("Ders/b.txt").exists());
         assert!(dir.path().join("secret.txt").exists());
+    }
+
+    #[test]
+    fn files_go_only_where_it_is_allowed() {
+        let (folder, shared) = some_folder();
+        assert_eq!(shared.target("Ders"), Err(Refusal::NotAllowed));
+        assert!(!shared.list("Ders").unwrap().open);
+        allow_changes(&shared);
+        assert!(shared.list("Ders").unwrap().open);
+        let root = fs::canonicalize(folder.path().join("Ders")).unwrap();
+        assert_eq!(shared.target("Ders"), Ok(root.clone()));
+        assert_eq!(shared.target("Ders/Bölüm 1"), Ok(root.join("Bölüm 1")));
+        fs::create_dir_all(root.join("Android/data")).unwrap();
+        for wrong in ["", "Ders/..", "Ders/yok", "Ders/Android/data", "Başka"] {
+            assert!(shared.target(wrong).is_err(), "{wrong}");
+        }
     }
 
     #[test]

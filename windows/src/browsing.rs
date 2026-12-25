@@ -12,6 +12,8 @@ pub struct Folder {
     more: bool,
     /// What is deleted here is gone for good.
     trash: bool,
+    /// Files may be put here.
+    open: bool,
 }
 
 #[derive(Serialize)]
@@ -56,6 +58,7 @@ pub async fn phone_folder(
         entries: entries.collect(),
         more: listing.more,
         trash: listing.trash,
+        open: listing.open,
     })
 }
 
@@ -81,6 +84,30 @@ pub async fn delete_file(
     let node = app.node().ok_or("offline")?;
     let done = node.delete(device(&phone)?, path).await;
     done.map(|()| "deleted").map_err(|err| why(&err))
+}
+
+/// While a folder that takes files is open, dropped files go there.
+#[tauri::command]
+pub fn look_at_folder(app: Shared<'_>, phone: String, path: Option<String>) {
+    let place = device(&phone).ok().zip(path);
+    *app.folder_open.lock().unwrap() = place;
+}
+
+/// Puts files into the open folder of the phone.
+#[tauri::command]
+pub async fn put_files(
+    app: Shared<'_>,
+    window: tauri::WebviewWindow,
+    phone: String,
+    path: String,
+) -> Result<(), &'static str> {
+    let device = device(&phone)?;
+    let picker = rfd::AsyncFileDialog::new().set_parent(&window);
+    if let Some(files) = picker.pick_files().await {
+        let paths = files.iter().map(|file| file.path().to_owned()).collect();
+        app.send_files_into(device, paths, &path);
+    }
+    Ok(())
 }
 
 /// It comes like any other file.

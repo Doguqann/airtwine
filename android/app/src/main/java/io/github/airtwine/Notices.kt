@@ -110,6 +110,8 @@ object Notices {
             .build()
     }
 
+    fun linkOver(context: Context) = manager(context).cancel(LINK)
+
     fun updateLink(context: Context, notice: LinkNotice) = manager(context).notify(LINK, link(context, notice))
 
     // ---- What arrives ----

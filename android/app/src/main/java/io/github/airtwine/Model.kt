@@ -48,8 +48,6 @@ data class Settings(
     val files: Boolean = false,
     /** Whether it may also delete and rename them. */
     val changeFiles: Boolean = false,
-    /** Whether the computer may read and write text messages. */
-    val texts: Boolean = false,
     /** Whether what plays on a computer shows on the lock screen. */
     val computerMusic: Boolean = true,
     /** Whether the sound of the computer comes with a tenth of the data. */

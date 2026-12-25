@@ -37,8 +37,17 @@ class NoticeListener : NotificationListenerService() {
     private val apps = LruCache<String, Pair<String, ByteArray>>(60)
 
     override fun onListenerConnected() {
+        if (app.hub.closedByPerson) {
+            Log.i(TAG, "closed by the person, so nothing runs until the app is opened")
+            Notices.linkOver(this)
+            requestUnbind()
+            return
+        }
         running = this
-        if (app.hub.hasDevices) app.hub.start()
+        if (app.hub.hasDevices) {
+            app.hub.start()
+            LinkService.launch(this)
+        }
         app.hub.noticesChanged()
         app.hub.musicChanged()
         for (sbn in active()) callShown(sbn, true)
@@ -56,11 +65,13 @@ class NoticeListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, ranking: RankingMap) {
+        if (running !== this) return
         callShown(sbn, true)
         if (app.hub.wantsNotices && belongs(sbn)) app.hub.noticePosted(read(sbn, ranking))
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification, ranking: RankingMap, reason: Int) {
+        if (running !== this) return
         callShown(sbn, false)
         if (app.hub.wantsNotices) app.hub.noticeGone(sbn.key, sbn.postTime)
     }
@@ -81,7 +92,7 @@ class NoticeListener : NotificationListenerService() {
 
     fun dismiss(key: String, time: Long) {
         // Something newer has not been seen on the computer yet.
-        if (active(key).any { it.postTime <= time }) cancelNotification(key)
+        if (active(key).any { it.postTime <= time } || app.hub.isKnown(key, time)) cancelNotification(key)
     }
 
     /** Hands the text to the app as if it had been typed into the notification. */
@@ -131,6 +142,10 @@ class NoticeListener : NotificationListenerService() {
         val title = title(it).ifEmpty { name }
         // Android 15 and later hide some texts, and the writers with them. That is not the owner's own chat.
         val hidden = chat?.messages.orEmpty().all { line -> line.person?.name.isNullOrEmpty() }
+        val lines = chat?.messages.orEmpty().takeLast(MOST_LINES)
+        // Assistants write under the name that the app gave to the owner. A real answer of the owner has no writer.
+        val answered = !it.extras.getCharSequenceArray(Notification.EXTRA_REMOTE_INPUT_HISTORY).isNullOrEmpty()
+        val alone = !answered && lines.isNotEmpty() && lines.all { line -> chat?.writer(line).isNullOrEmpty() }
         val face = it.getLargeIcon() ?: chat?.messages?.lastOrNull()?.person?.icon?.toIcon(this)
         return Notice(
             key = sbn.key,
@@ -142,8 +157,9 @@ class NoticeListener : NotificationListenerService() {
             canReply = replyAction(it) != null,
             quiet = quiet,
             picture = face?.let(::picture) ?: icon,
-            lines = chat?.messages.orEmpty().takeLast(MOST_LINES).map { line ->
-NoticeLine(if (hidden) title else chat?.writer(line).orEmpty(),  line.text.clean(), line.timestamp.toULong())
+            lines = lines.map { line ->
+                val writer = if (hidden || alone && line.person != null) title else chat?.writer(line).orEmpty()
+                NoticeLine(writer, line.text.clean(), line.timestamp.toULong())
             },
         )
     }
@@ -208,6 +224,11 @@ NoticeLine(if (hidden) title else chat?.writer(line).orEmpty(),  line.text.clean
         @Volatile
         var running: NoticeListener? = null
             private set
+
+        /** After [requestUnbind] Android waits for this. */
+        fun wake(context: Context) {
+            if (running == null && allowed(context)) requestRebind(ComponentName(context, NoticeListener::class.java))
+        }
 
         fun allowed(context: Context) =
             context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)

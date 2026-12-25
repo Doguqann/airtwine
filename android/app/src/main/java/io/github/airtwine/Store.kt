@@ -1,5 +1,7 @@
 package io.github.airtwine
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.provider.Settings.Global
@@ -32,6 +34,22 @@ class Store(private val context: Context) {
 
     fun lastSeen(computer: String) = prefs.getLong("seen-$computer", 0)
     fun saw(computer: String) = prefs.edit { putLong("seen-$computer", System.currentTimeMillis()) }
+
+    /** When the person, or a start of the phone, last wanted the link. */
+    fun wanted() = prefs.edit { putLong("wanted", System.currentTimeMillis()) }
+
+    /**
+     * Whether the person has ended the app since then, in the list of running apps for example. Android starts it
+     * again all the same, because it may read notifications. Before Android 11 there is no way to know.
+     */
+    fun closedByPerson(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        // An update ends the app too, and nobody meant that.
+        val updated = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        val wanted = maxOf(prefs.getLong("wanted", 0), updated)
+        val ends = context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0)
+        return ends.any { it.timestamp > wanted && it.reason in setOf(ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED) }
+    }
 
     /** The identity of this phone. A thief of the file alone gets nothing: its key never leaves the chip. */
     fun secret(): ByteArray {
@@ -86,7 +104,6 @@ class Store(private val context: Context) {
             photos = prefs.getBoolean("photos", false),
             files = prefs.getBoolean("files", false),
             changeFiles = prefs.getBoolean("changeFiles", false),
-            texts = prefs.getBoolean("texts", false),
             computerMusic = prefs.getBoolean("computerMusic", true),
             smallSound = prefs.getBoolean("smallSound", false),
             batteryAlerts = prefs.getBoolean("batteryAlerts", true),
@@ -105,7 +122,6 @@ class Store(private val context: Context) {
             putBoolean("photos", value.photos)
             putBoolean("files", value.files)
             putBoolean("changeFiles", value.changeFiles)
-            putBoolean("texts", value.texts)
             putBoolean("computerMusic", value.computerMusic)
             putBoolean("smallSound", value.smallSound)
             putBoolean("batteryAlerts", value.batteryAlerts)

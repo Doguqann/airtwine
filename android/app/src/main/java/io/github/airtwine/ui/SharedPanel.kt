@@ -27,7 +27,6 @@ import io.github.airtwine.Calls
 import io.github.airtwine.Storage
 import io.github.airtwine.Gallery
 import io.github.airtwine.Hub
-import io.github.airtwine.Messages
 import io.github.airtwine.NoticeListener
 import io.github.airtwine.R
 import io.github.airtwine.State
@@ -62,9 +61,6 @@ fun SharedPanel(hub: Hub, state: State) {
             },
         ) { Switch(music) }
         CallsLine(hub, settings.calls)
-        Permitted(
-            hub, settings.texts, R.drawable.ic_chat_circle_text, R.string.texts, R.string.texts_on, R.string.texts_off, Messages.PERMISSIONS, Messages::allowed,
-        ) { hub.change(hub.state.value.settings.copy(texts = it)) }
         Permitted(
             hub, settings.photos, R.drawable.ic_image, R.string.photos, R.string.photos_on, R.string.photos_off, Gallery.PERMISSIONS, Gallery::allowed,
         ) { hub.change(hub.state.value.settings.copy(photos = it)) }

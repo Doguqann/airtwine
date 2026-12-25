@@ -6,18 +6,17 @@ use std::{
     net::UdpSocket,
     path::Path,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicU16, Ordering},
     },
     time::{Duration, Instant},
 };
 
 use airtwine_core::{
-    Battery, Call, Config, Content, DeviceKind, Error, Event, Failure, FileSource, Gallery, Inbox,
-    InputAction, Media, MediaAction, MoreTexts, MoreThreads, MouseButton, Move, Node, Notice,
-    NoticeLine, PairingFailure, Peer, Person, Photo, Photos, Player, Press, Reach, Refusal,
-    SendText, Sent, SharedFolder, ShelfContent, ShelfEntry, Texts, Threads, Ticket, TransferState,
-    new_secret,
+    Battery, Call, Config, Content, DeviceKind, Error, Event, Failure, FileSource, Gallery,
+    InputAction, Media, MediaAction, MouseButton, Move, Node, Notice, NoticeLine, PairingFailure,
+    Peer, Photo, Photos, Played, Player, Press, Reach, Refusal, Sent, SharedFolder, ShelfContent,
+    ShelfEntry, Ticket, TransferState, new_secret,
 };
 use tempfile::TempDir;
 use tokio::{
@@ -955,7 +954,7 @@ async fn a_phone_controls_the_computer_only_with_permission() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_gets_files_out_of_shared_folders() {
-    let (mut phone, computer) = pair().await;
+    let (mut phone, mut computer) = pair().await;
     let to = computer.node.id();
     let folder = computer.folder.path().join("Ders");
     fs::create_dir(&folder).unwrap();
@@ -988,6 +987,26 @@ async fn a_phone_gets_files_out_of_shared_folders() {
     })
     .await;
     assert_eq!(fs::read_to_string(path).unwrap(), "yarın sınav var");
+
+    // The other way round, next to a file that has the same name already.
+    let extra = source(phone.folder.path(), "not.txt", b"ek");
+    let into = "Ders".to_owned();
+    phone.node.send_file_into(to, extra, into).unwrap();
+    let path = wait_for(&mut computer.events, |event| match event {
+        Event::Transfer(transfer) => match &transfer.state {
+            TransferState::Finished { path } => path.clone(),
+            _ => None,
+        },
+        _ => None,
+    })
+    .await;
+    assert_eq!(fs::read(&path).unwrap(), b"ek");
+    assert!(path.parent().unwrap().ends_with("Ders"), "{path:?}");
+    assert_eq!(
+        fs::read_to_string(folder.join("not.txt")).unwrap(),
+        "yarın sınav var"
+    );
+    fs::remove_file(path).unwrap();
 
     let (old, new) = ("Ders/not.txt".to_owned(), "sınav.txt".to_owned());
     phone.node.rename(to, old.clone(), new).await.unwrap();
@@ -1054,62 +1073,13 @@ async fn a_computer_sees_the_pictures_only_when_it_may() {
     assert!(computer.node.photos(from, 0, 10).await.is_err());
 }
 
-#[derive(Default)]
-struct OneLetter(Mutex<Vec<SendText>>);
-
-impl Inbox for OneLetter {
-    fn threads(&self, wanted: MoreThreads) -> Option<Threads> {
-        let people = vec![Person::default(); usize::from(!wanted.query.is_empty())];
-        Some(Threads {
-            people,
-            ..Threads::default()
-        })
+fn played(samples: Vec<u8>) -> Played {
+    Played {
+        samples,
+        age: Duration::from_millis(5),
+        first: false,
+        volume: 0.5,
     }
-
-    fn texts(&self, _: MoreTexts) -> Option<Texts> {
-        Some(Texts::default())
-    }
-
-    fn send(&self, text: SendText) -> Option<()> {
-        self.0.lock().unwrap().push(text);
-        Some(())
-    }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_computer_writes_text_messages_only_when_it_may() {
-    let (phone, mut computer) = pair().await;
-    let to = phone.node.id();
-    let text = SendText {
-        thread: 0,
-        number: "0555 000 00 00".to_owned(),
-        text: "Geldim".to_owned(),
-    };
-    let refused = computer.node.send_text(to, text.clone()).await;
-    assert!(matches!(refused, Err(Error::Refused(Refusal::NotAllowed))));
-
-    let inbox = Arc::new(OneLetter::default());
-    phone.node.show_inbox(Some(inbox.clone()));
-    computer.node.send_text(to, text.clone()).await.unwrap();
-    assert_eq!(*inbox.0.lock().unwrap(), std::slice::from_ref(&text));
-    let company = SendText {
-        number: "BANKA".to_owned(),
-        ..text
-    };
-    let refused = computer.node.send_text(to, company).await;
-    assert!(matches!(refused, Err(Error::Refused(Refusal::Invalid))));
-    let query = MoreThreads {
-        query: "ali".to_owned(),
-        ..MoreThreads::default()
-    };
-    let found = computer.node.threads(to, query).await.unwrap();
-    assert_eq!(found.people.len(), 1);
-    let content = Content::TextsChanged;
-    phone.node.send(computer.node.id(), content).await.unwrap();
-    wait_for(&mut computer.events, |event| {
-        matches!(event, Event::TextsChanged { .. }).then_some(())
-    })
-    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1130,17 +1100,32 @@ async fn a_phone_hears_the_computer_only_when_it_may() {
     })
     .await;
     assert_eq!(pc.node.listeners(), 1);
-    pc.node.play(vec![1, 2, 3, 4]);
-    assert_eq!(listener.next().await.unwrap(), [1, 2, 3, 4][..]);
+    pc.node.play(played(vec![1, 2, 3, 4]));
+    let heard = listener.next().await.unwrap();
+    assert_eq!(heard.samples, [1, 2, 3, 4][..]);
+    assert_eq!((heard.number, heard.volume), (0, 0.5));
+    // Both know when that was, and it was just now.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let age = listener.clock().unwrap() - heard.time;
+    assert!((50_000..5_000_000).contains(&age), "{age}");
+    // What got lost comes again when the phone asks for it.
+    listener.ask_again(&[0, 7]);
+    assert_eq!(listener.next().await.unwrap(), heard);
+    // What Windows hands out at once fits into two packets.
+    pc.node.play(played(vec![0; 1920]));
+    for number in 1..3 {
+        let half = listener.next().await.unwrap();
+        assert_eq!((half.number, half.samples.len()), (number, 960));
+    }
 
     // Nobody hears old sound: whoever was away goes on with the newest.
     for number in 0..100 {
-        pc.node.play(vec![number; 4]);
+        pc.node.play(played(vec![number; 4]));
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
     tokio::time::sleep(Duration::from_millis(200)).await;
-    pc.node.play(vec![200; 4]);
-    assert_eq!(listener.next().await.unwrap(), [200; 4][..]);
+    pc.node.play(played(vec![200; 4]));
+    assert_eq!(listener.next().await.unwrap().samples, [200; 4][..]);
 
     drop(listener);
     wait_for(&mut pc.events, |e| {
@@ -1149,21 +1134,25 @@ async fn a_phone_hears_the_computer_only_when_it_may() {
     .await;
     assert_eq!(pc.node.listeners(), 0);
 
-    // With less data it arrives in packets of 20 ms.
+    // With less data it arrives in packets of 10 ms.
     let listener = phone.node.listen(pc_id, true).await.unwrap();
     wait_for(&mut pc.events, |e| {
         matches!(e, Event::Listening { on: true, .. }).then_some(())
     })
     .await;
-    pc.node.play(vec![0; 3000]);
-    pc.node.play(vec![0; 840]);
-    assert_eq!(listener.next().await.unwrap().len(), 3840);
+    pc.node.play(played(vec![0; 3000]));
+    pc.node.play(played(vec![0; 840]));
+    for number in 0..2 {
+        let heard = listener.next().await.unwrap();
+        assert_eq!(heard.number, number);
+        assert_eq!((heard.samples.len(), heard.volume), (1920, 0.5));
+    }
     drop(listener);
 
     // Taking the permission back ends it too.
     let listener = phone.node.listen(pc_id, false).await.unwrap();
     pc.node.allow_control(phone_id, false);
-    pc.node.play(vec![0; 4]);
+    pc.node.play(played(vec![0; 4]));
     assert!(listener.next().await.is_none());
 }
 

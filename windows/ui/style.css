@@ -56,17 +56,17 @@ main{position:relative;display:flex;flex-direction:column;overflow:hidden}
 .top{display:flex;align-items:center;min-height:62px;padding:10px 12px 8px 20px;flex:none}
 #head,#about,#page{display:flex;align-items:center;flex:1;gap:2px}
 #about .tile{margin:0 12px 0 -6px}
-[data-view=device] .top>.grow,[data-view=notices] .top>.grow,[data-view=buttons] .top>.grow,[data-view=photos] .top>.grow,[data-view=files] .top>.grow,[data-view=texts] .top>.grow,[data-view=shelf] .top>.grow{flex:0}
+[data-view=device] .top>.grow,[data-view=notices] .top>.grow,[data-view=buttons] .top>.grow,[data-view=photos] .top>.grow,[data-view=files] .top>.grow,[data-view=shelf] .top>.grow{flex:0}
 #controls{display:flex;margin-left:10px}
 #controls .icon{width:36px}
-body:not([data-view=device]) .only-device,body:not([data-view=notices]) .only-notices,body:not([data-view=add]) .only-add,body:not([data-view=settings]) .only-settings,body:not([data-view=buttons]) .only-buttons,body:not([data-view=photos]) .only-photos,body:not([data-view=files]) .only-files,body:not([data-view=shelf]) .only-shelf,body:not([data-view=texts]) .only-texts{display:none!important}
+body:not([data-view=device]) .only-device,body:not([data-view=notices]) .only-notices,body:not([data-view=add]) .only-add,body:not([data-view=settings]) .only-settings,body:not([data-view=buttons]) .only-buttons,body:not([data-view=photos]) .only-photos,body:not([data-view=files]) .only-files,body:not([data-view=shelf]) .only-shelf{display:none!important}
 
 .talk{flex:1;display:flex;flex-direction:column;min-height:0;padding:0 14px 14px}
-#stream,#letters,#texts{flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:4px 4px 14px;scrollbar-gutter:stable}
-#stream>:first-child,#letters>:first-child,#texts>:first-child{margin-top:auto}
-#empty,#none,#texts-none{position:absolute;inset:62px 0 78px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;pointer-events:none}
-#empty b,#none b,#texts-none b{font-size:16px;line-height:22px}
-#empty p,#none p,#texts-none p{max-width:340px}
+#stream,#letters{flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:4px 4px 14px;scrollbar-gutter:stable}
+#stream>:first-child,#letters>:first-child{margin-top:auto}
+#empty,#none{position:absolute;inset:62px 0 78px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;pointer-events:none}
+#empty b,#none b{font-size:16px;line-height:22px}
+#empty p,#none p{max-width:340px}
 .who{font-weight:600;display:block;color:var(--accent-text)}
 .hint{padding:14px 12px;color:var(--text2)}
 .day{align-self:center;color:var(--text3);font-size:12.5px;padding:10px 0 4px}
@@ -161,7 +161,6 @@ dialog .buttons{justify-content:flex-end}
 .drop{position:fixed;inset:0;background:color-mix(in srgb,var(--panel) 92%,transparent);display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;box-shadow:inset 0 0 0 2px var(--accent)}
 
 /* The buttons for the phone */
-#texts-head{display:flex;align-items:center;gap:12px;flex:1;min-width:0}
 #list .search{flex:none;margin:0 4px 10px}
 #shots-head{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
 #files-head{display:flex;align-items:center;gap:10px;flex:1;min-width:0}

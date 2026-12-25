@@ -30,10 +30,6 @@
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- Only asked for when the person wants to take and refuse calls from the computer. -->
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
-    <!-- Only asked for when the person wants to read and write text messages on the computer. -->
-    <uses-permission android:name="android.permission.READ_SMS" />
-    <uses-permission android:name="android.permission.SEND_SMS" />
-    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Only asked for when the person wants to see the pictures of the phone on the computer. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />

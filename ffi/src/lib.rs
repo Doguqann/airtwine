@@ -455,12 +455,48 @@ impl From<core::Page> for Page {
 #[derive(uniffi::Object)]
 pub struct Listening(core::Listener);
 
-#[uniffi::export(async_runtime = "tokio")]
+/// They can come in any order, and some never.
+#[derive(uniffi::Record)]
+pub struct Heard {
+    /// One more than the piece before it.
+    pub number: i32,
+    /// There was a pause before it.
+    pub first: bool,
+    /// When the first sample was played, as in [`Listening::clock`]. 0 when it is not known.
+    pub time: i64,
+    /// How loud the computer is, up to 1. The samples do not contain it.
+    pub volume: f32,
+    /// 48,000 times per second left and right, 16 bits each, the low byte first.
+    pub samples: Vec<u8>,
+}
+
+#[uniffi::export]
 impl Listening {
-    /// 48,000 times per second left and right, 16 bits each, the low byte first. Nothing at the
-    /// end. What was not asked for in time is left out.
-    pub async fn next(&self) -> Option<Vec<u8>> {
-        self.0.next().await.map(Into::into)
+    /// Waits, so it needs a thread of its own. Nothing at the end.
+    pub fn next(&self) -> Option<Heard> {
+        self.0.wait().map(|heard| Heard {
+            number: heard.number as i32,
+            first: heard.first,
+            time: heard.time as i64,
+            volume: heard.volume,
+            samples: heard.samples.into(),
+        })
+    }
+
+    /// These never came, but there is still time for them.
+    pub fn ask_again(&self, numbers: Vec<i32>) {
+        let numbers: Vec<u32> = numbers.into_iter().map(|number| number as u32).collect();
+        self.0.ask_again(&numbers);
+    }
+
+    /// The time on the computer in units of 100 ns, once it is known.
+    pub fn clock(&self) -> Option<i64> {
+        self.0.clock().map(|time| time as i64)
+    }
+
+    /// Then nobody waits any more.
+    pub fn end(&self) {
+        self.0.end();
     }
 }
 
@@ -653,17 +689,6 @@ pub struct Original {
     pub modified: u64,
 }
 
-/// The text messages of the phone. Called on a background thread that may wait.
-/// `None` when they must not be seen.
-#[uniffi::export(with_foreign)]
-pub trait Inbox: Send + Sync {
-    /// The latest first. With a query, what was found instead.
-    fn threads(&self, skip: u32, count: u32, query: String) -> Option<Threads>;
-    /// The newest first. `thread` is 0 when only the number is known.
-    fn texts(&self, thread: u64, number: String, skip: u32, count: u32) -> Option<Texts>;
-    fn send(&self, thread: u64, number: String, text: String) -> bool;
-}
-
 /// A note, a link or a file in the box that all devices have in common.
 #[derive(uniffi::Record)]
 pub struct ShelfEntry {
@@ -733,94 +758,6 @@ pub struct Call {
     pub who: String,
     pub app: String,
     pub can_answer: bool,
-}
-
-#[derive(uniffi::Record)]
-pub struct Threads {
-    pub some: Vec<Thread>,
-    pub more: bool,
-    pub people: Vec<Person>,
-}
-
-#[derive(uniffi::Record)]
-pub struct Thread {
-    pub id: u64,
-    pub name: String,
-    pub number: String,
-    pub text: String,
-    pub time: u64,
-    pub unread: u32,
-    pub mine: bool,
-}
-
-#[derive(uniffi::Record)]
-pub struct Person {
-    pub name: String,
-    pub number: String,
-}
-
-#[derive(uniffi::Record)]
-pub struct Texts {
-    pub some: Vec<Text>,
-    pub more: bool,
-}
-
-#[derive(uniffi::Record)]
-pub struct Text {
-    pub id: u64,
-    pub text: String,
-    pub time: u64,
-    pub mine: bool,
-    pub waiting: bool,
-    pub failed: bool,
-}
-
-struct Letters(Arc<dyn Inbox>);
-
-impl core::Inbox for Letters {
-    fn threads(&self, wanted: core::MoreThreads) -> Option<core::Threads> {
-        let threads = self.0.threads(wanted.skip, wanted.count, wanted.query)?;
-        let some = threads.some.into_iter().map(|thread| core::Thread {
-            id: thread.id,
-            name: thread.name,
-            number: thread.number,
-            text: thread.text,
-            time: thread.time,
-            unread: thread.unread,
-            mine: thread.mine,
-        });
-        let people = threads.people.into_iter().map(|person| core::Person {
-            name: person.name,
-            number: person.number,
-        });
-        Some(core::Threads {
-            some: some.collect(),
-            more: threads.more,
-            people: people.collect(),
-        })
-    }
-
-    fn texts(&self, wanted: core::MoreTexts) -> Option<core::Texts> {
-        let inbox = &self.0;
-        let texts = inbox.texts(wanted.thread, wanted.number, wanted.skip, wanted.count)?;
-        let some = texts.some.into_iter().map(|text| core::Text {
-            id: text.id,
-            text: text.text,
-            time: text.time,
-            mine: text.mine,
-            waiting: text.waiting,
-            failed: text.failed,
-        });
-        Some(core::Texts {
-            some: some.collect(),
-            more: texts.more,
-        })
-    }
-
-    fn send(&self, text: core::SendText) -> Option<()> {
-        let sent = self.0.send(text.thread, text.number, text.text);
-        sent.then_some(())
-    }
 }
 
 struct Gallery(Arc<dyn Album>);
@@ -1151,24 +1088,11 @@ impl Link {
         self.0.share_folders(folders.collect());
     }
 
-    /// Lets the computers read and write text messages. `None` ends that.
-    pub fn show_inbox(&self, inbox: Option<Arc<dyn Inbox>>) {
-        let letters = inbox.map(|inbox| Arc::new(Letters(inbox)) as Arc<dyn core::Inbox>);
-        self.0.show_inbox(letters);
-    }
-
     /// Seconds without interruptions on the computer too, 0 to end them.
     pub async fn send_focus(&self, computer: String, seconds: u32) -> Result<()> {
         self.0
             .send(id(&computer)?, core::Content::Focus(seconds))
             .await?;
-        Ok(())
-    }
-
-    /// Something came, went out or was deleted.
-    pub async fn texts_changed(&self, computer: String) -> Result<()> {
-        let content = core::Content::TextsChanged;
-        self.0.send(id(&computer)?, content).await?;
         Ok(())
     }
 
@@ -1411,7 +1335,6 @@ fn translate(event: core::Event) -> Option<LinkEvent> {
         | Event::Stop { .. }
         | Event::Watch { .. }
         | Event::Lock { .. }
-        | Event::TextsChanged { .. }
         | Event::Listening { .. } => return None,
         // Computers do not send theirs, and nobody calls them.
         Event::Notice { .. }

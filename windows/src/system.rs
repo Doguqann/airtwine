@@ -67,7 +67,7 @@ use windows::{
     core::{BOOL, HSTRING, IInspectable, Interface, PCWSTR, PWSTR, Ref, h, w},
 };
 
-use crate::text::TEXT;
+use crate::{quiet::Kind, text::TEXT};
 
 const CLASS: PCWSTR = w!("AirtwineBackground");
 const SHOW: u32 = WM_APP + 1;
@@ -720,8 +720,8 @@ pub struct Toast<'a> {
     pub from: &'a str,
     pub picture: Option<&'a Path>,
     pub can_reply: bool,
-    /// Offers to be quiet, behind the three dots.
-    pub can_mute: bool,
+    /// Offers to be quiet, behind the three dots. Windows takes five buttons in all.
+    pub mutes: &'a [(Kind, &'static str, String)],
     /// Stays until somebody takes or refuses the call.
     pub is_call: bool,
     pub can_answer: bool,
@@ -732,7 +732,8 @@ pub struct Toast<'a> {
 pub enum Clicked {
     Open,
     Reply(String),
-    Mute,
+    /// And for how long.
+    Mute(Kind, &'static str),
     /// Takes the call, or refuses it.
     Answer(bool),
 }
@@ -769,10 +770,11 @@ pub fn show_toast(what: &Toast, on_click: impl Fn(Clicked) + Send + 'static) {
                 TEXT.reply, TEXT.send
             );
         }
-        if what.can_mute {
+        for (kind, how_long, label) in what.mutes {
+            let which = if *kind == Kind::App { "app" } else { "talk" };
             actions += &format!(
-                "<action content=\"{}\" arguments=\"mute\" placement=\"contextMenu\"/>",
-                TEXT.mute_hour
+                "<action content=\"{}\" arguments=\"mute-{which}-{how_long}\" placement=\"contextMenu\"/>",
+                escape(label)
             );
         }
         if what.can_answer {
@@ -831,7 +833,10 @@ fn typed_reply(args: &IInspectable) -> Option<Clicked> {
     let args: ToastActivatedEventArgs = args.cast().ok()?;
     match args.Arguments().ok()?.to_string().as_str() {
         "reply" => {}
-        "mute" => return Some(Clicked::Mute),
+        "mute-talk-hour" => return Some(Clicked::Mute(Kind::Person, "hour")),
+        "mute-talk-always" => return Some(Clicked::Mute(Kind::Person, "always")),
+        "mute-app-hour" => return Some(Clicked::Mute(Kind::App, "hour")),
+        "mute-app-always" => return Some(Clicked::Mute(Kind::App, "always")),
         "accept" => return Some(Clicked::Answer(true)),
         "refuse" => return Some(Clicked::Answer(false)),
         _ => return None,

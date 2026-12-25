@@ -249,15 +249,17 @@ impl Files {
     // ---- Sending ----
 
     pub fn send(inner: &Arc<Inner>, peer: Arc<PeerState>, source: FileSource) -> u64 {
-        Self::send_item(inner, peer, source, 0)
+        Self::send_item(inner, peer, source, 0, String::new())
     }
 
-    /// `shelf` is the item in the common box that it belongs to, or 0.
+    /// `shelf` is the item in the common box that it belongs to, or 0. `into` is a shared folder
+    /// there, or empty.
     pub fn send_item(
         inner: &Arc<Inner>,
         peer: Arc<PeerState>,
         source: FileSource,
         shelf: u64,
+        into: String,
     ) -> u64 {
         let (id, handle) = inner.files.register();
         let mut report = Reporter::new(
@@ -277,7 +279,7 @@ impl Files {
         let inner2 = inner.clone();
         inner.spawn(async move {
             let sent = tokio::select! {
-                sent = deliver(&peer, source, &handle, &mut report) => sent,
+                sent = deliver(&peer, source, into, &handle, &mut report) => sent,
                 () = peer.removed.cancelled() => Err(Failure::Refused),
             };
             inner2.files.running.lock().unwrap().remove(&id);
@@ -333,6 +335,16 @@ impl Files {
         if let Some(reply) = over {
             return answer(&mut send, reply).await;
         }
+        let into = match offer.into.as_str() {
+            "" => None,
+            path => {
+                let path = path.to_owned();
+                match inner.on_disk(move |shared| shared.target(&path)).await {
+                    Ok(folder) => Some(folder),
+                    Err(why) => return answer(&mut send, why.into()).await,
+                }
+            }
+        };
         let name = names::safe(&offer.name);
         let part = part_name(peer.id, &offer);
         let slot = files.slot(&part, peer.id, offer.transfer);
@@ -364,6 +376,8 @@ impl Files {
             files.folder.lock().unwrap().clone()
         };
         let part = folder.join(part);
+        // What is not complete yet stays out of the way until then.
+        let folder = into.unwrap_or(folder);
         let got = tokio::select! {
             got = download(&part, &offer, busy, &mut send, &mut recv, &mut report) => got,
             () = slot.handle.cancelled.cancelled() => Err(Stop::Failed(Failure::Cancelled)),
@@ -470,6 +484,7 @@ async fn answer(send: &mut Outgoing, reply: Reply) {
 async fn deliver(
     peer: &PeerState,
     source: FileSource,
+    into: String,
     handle: &Handle,
     report: &mut Reporter,
 ) -> Result<(), Failure> {
@@ -480,6 +495,7 @@ async fn deliver(
         transfer: report.transfer.id,
         clipboard: source.clipboard,
         shelf: report.shelf,
+        into,
     };
     let file = Arc::new(source.file);
     // Not all at once, that would only make each of them slower.
@@ -787,6 +803,7 @@ fn part_name(peer: EndpointId, offer: &FileOffer) -> String {
     hash.update(&offer.modified.to_be_bytes());
     hash.update(offer.name.as_bytes());
     hash.update(&[offer.clipboard.into()]);
+    hash.update(offer.into.as_bytes());
     format!("{PART_PREFIX}{}.part", &hash.finalize().to_hex()[..24])
 }
 
@@ -811,7 +828,14 @@ pub(crate) fn publish(
         // Reserves the name first, because a rename would silently replace an existing file.
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(_) => {
-                return match fs::rename(part, &path) {
+                let moved = match fs::rename(part, &path) {
+                    // Such as a memory card.
+                    Err(err) if err.kind() == io::ErrorKind::CrossesDevices => {
+                        copy_over(part, &path)
+                    }
+                    moved => moved,
+                };
+                return match moved {
                     Ok(()) => Ok(path),
                     Err(err) => {
                         let _ = fs::remove_file(&path);
@@ -824,6 +848,16 @@ pub(crate) fn publish(
         }
     }
     Err(io::ErrorKind::AlreadyExists.into())
+}
+
+fn copy_over(part: &Path, path: &Path) -> io::Result<()> {
+    fs::copy(part, path)?;
+    let time = fs::metadata(part).and_then(|info| info.modified());
+    if let (Ok(time), Ok(file)) = (time, OpenOptions::new().write(true).open(path)) {
+        let _ = file.set_modified(time);
+    }
+    let _ = fs::remove_file(part);
+    Ok(())
 }
 
 fn clean(folder: &Path) {

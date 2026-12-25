@@ -8,7 +8,6 @@ mod carrier;
 mod control;
 mod files;
 mod gallery;
-mod inbox;
 mod names;
 mod node;
 mod opus;
@@ -26,7 +25,6 @@ pub use carrier::{Route, RouteKind};
 pub use control::Controller;
 pub use files::{Failure, FileSource, Transfer, TransferState};
 pub use gallery::Gallery;
-pub use inbox::Inbox;
 pub use iroh::EndpointId as DeviceId;
 pub use node::{
     Config, Content, Error, Event, Node, OnEvent, PairingFailure, Peer, PeerStatus, Reach, Sent,
@@ -38,11 +36,10 @@ pub use paper::{
 };
 pub use proto::{
     Battery, Board, Call, DeviceKind, Disk, Empty, Ending, Entry, Field, Health, InputAction, Key,
-    Listing, Media, MediaAction, MediaCommand, MoreTexts, MoreThreads, MouseButton, Move, Notice,
-    NoticeLine, Output, Page, Person, Photo, Photos, Player, Press, Pressed, Process, Refusal,
-    SendText, Slides, Text, Texts, Thread, Threads, Tile, Typed,
+    Listing, Media, MediaAction, MediaCommand, MouseButton, Move, Notice, NoticeLine, Output, Page,
+    Photo, Photos, Player, Press, Pressed, Process, Refusal, Slides, Tile, Typed,
 };
 pub use saved::{load_peers, save_peers};
 pub use shared::SharedFolder;
 pub use shelf::{SHELF_COPIES, ShelfContent, ShelfEntry};
-pub use sound::{Listener, SOUND_RATE};
+pub use sound::{Heard, Listener, Played, SOUND_RATE};

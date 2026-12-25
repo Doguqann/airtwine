@@ -28,7 +28,6 @@ mod slides;
 mod store;
 mod system;
 mod text;
-mod texts;
 mod typed;
 mod windows;
 
@@ -187,12 +186,11 @@ fn run(store: Store, data: &Path, hidden: bool, files: Vec<PathBuf>) -> Result<(
             typed::type_out,
             browsing::phone_folder,
             browsing::fetch_file,
+            browsing::look_at_folder,
+            browsing::put_files,
             browsing::rename_file,
             browsing::delete_file,
             calling::answer_call,
-            texts::threads,
-            texts::texts,
-            texts::write_text,
             photos::photos,
             photos::photo,
             photos::fetch_photos,
@@ -200,6 +198,7 @@ fn run(store: Store, data: &Path, hidden: bool, files: Vec<PathBuf>) -> Result<(
             app::open_notice,
             app::show_notice,
             app::dismiss_notice,
+            app::tidy_notices,
             app::reply_notice,
             app::mute,
             app::unmute,
@@ -265,6 +264,7 @@ fn run(store: Store, data: &Path, hidden: bool, files: Vec<PathBuf>) -> Result<(
         let _ = app.media.set(wishes);
     }
     app.watch_keys();
+    app.end_old_silence();
     {
         let app = app.clone();
         async_runtime::spawn(async move {
@@ -313,6 +313,7 @@ fn run(store: Store, data: &Path, hidden: bool, files: Vec<PathBuf>) -> Result<(
             code: None, api, ..
         } => api.prevent_exit(),
         RunEvent::Exit => {
+            app.stop_recording();
             app.save_history();
             app.save_clips();
             async_runtime::block_on(async {

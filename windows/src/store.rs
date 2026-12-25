@@ -72,6 +72,8 @@ pub struct Choices {
     /// The phones see and control what plays here.
     pub share_media: bool,
     pub pause_for_calls: bool,
+    /// While a phone plays what plays here, only the phone does.
+    pub hush_for_phones: bool,
     pub battery_alerts: bool,
     /// Also when it is time to unplug.
     pub battery_high: bool,
@@ -88,6 +90,7 @@ impl Default for Choices {
             history_keys: Keys::CtrlAltV,
             share_media: true,
             pause_for_calls: true,
+            hush_for_phones: true,
             battery_alerts: true,
             battery_high: false,
             quiet_full_screen: true,
@@ -164,6 +167,20 @@ impl Store {
         if let Err(err) = write(&self.0.join("devices"), &save_peers(peers)) {
             tracing::warn!("devices not saved: {err:#}");
         }
+    }
+
+    /// Whether the loudspeaker is silent because of this program, which could end without notice.
+    pub fn is_hushed(&self) -> bool {
+        self.0.join("hushed").exists()
+    }
+
+    pub fn set_hushed(&self, on: bool) {
+        let mark = self.0.join("hushed");
+        let _ = if on {
+            fs::write(mark, [])
+        } else {
+            fs::remove_file(mark)
+        };
     }
 
     pub fn settings(&self) -> Option<Settings> {

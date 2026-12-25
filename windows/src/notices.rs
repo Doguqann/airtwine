@@ -14,7 +14,7 @@ struct Entry {
     device: DeviceId,
     notice: Notice,
     unread: usize,
-    /// No longer on the phone. Stays for as long as someone is looking at it.
+    /// No longer on the phone. Stays here to be read, but cannot be answered any more.
     gone: bool,
 }
 
@@ -121,7 +121,7 @@ impl Board {
         let old = old.map(|at| self.entries.remove(at));
         let fresh = if notice.lines.is_empty() {
             usize::from(old.as_ref().is_none_or(|old| {
-                old.notice.title != notice.title || old.notice.text != notice.text
+                old.gone || old.notice.title != notice.title || old.notice.text != notice.text
             }))
         } else {
             self.talk(device, &id).hear(&notice.lines)
@@ -135,7 +135,8 @@ impl Board {
             gone: false,
         });
         if self.entries.len() > MAX {
-            self.entries.remove(0);
+            let gone = self.entries.iter().position(|entry| entry.gone);
+            self.entries.remove(gone.unwrap_or(0));
         }
         fresh > 0
     }
@@ -158,42 +159,53 @@ impl Board {
         self.talks.last_mut().expect("one was just added")
     }
 
-    /// Makes the list equal to the one on the phone. Returns the ids that are no longer there.
-    pub fn replace(&mut self, device: DeviceId, all: Vec<Notice>) -> Vec<String> {
+    /// Makes the list equal to the one on the phone. Returns the ids that are no longer there, and
+    /// what is new in it.
+    pub fn replace(&mut self, device: DeviceId, all: Vec<Notice>) -> (Vec<String>, Vec<Notice>) {
         let ids: Vec<_> = all.iter().map(|n| id_of(device, &n.key)).collect();
+        let mut fresh = Vec::new();
         for notice in all {
-            self.put(device, notice);
+            if self.put(device, notice.clone()) {
+                fresh.push(notice);
+            }
         }
         let old = self.entries.iter();
         let old: Vec<_> = old
-            .filter(|entry| entry.device == device && !ids.contains(&entry.id))
+            .filter(|entry| entry.device == device && !entry.gone && !ids.contains(&entry.id))
             .map(|entry| entry.id.clone())
             .collect();
         for id in &old {
-            self.remove(id);
+            self.close(id);
         }
-        old
+        (old, fresh)
+    }
+
+    /// The person closed or read it on the phone.
+    pub fn close(&mut self, id: &str) {
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+            entry.gone = true;
+            entry.unread = 0;
+        }
     }
 
     pub fn remove(&mut self, id: &str) {
-        if self.open.as_deref() == Some(id) {
-            if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
-                entry.gone = true;
-            }
-        } else {
-            self.entries.retain(|entry| entry.id != id);
-        }
+        self.entries.retain(|entry| entry.id != id);
     }
 
-    pub fn remove_device(&mut self, device: DeviceId) {
-        self.entries.retain(|entry| entry.device != device);
+    /// All that is no longer on the phone.
+    pub fn tidy(&mut self) {
+        self.entries.retain(|entry| !entry.gone);
+    }
+
+    /// Returns the ids of what was there.
+    pub fn remove_device(&mut self, device: DeviceId) -> Vec<String> {
         self.talks.retain(|talk| talk.device != device);
+        let gone = self.entries.extract_if(.., |entry| entry.device == device);
+        gone.map(|entry| entry.id).collect()
     }
 
     /// The person looks at this one now, or at none.
     pub fn open(&mut self, id: Option<String>) {
-        self.entries
-            .retain(|entry| !entry.gone || Some(&entry.id) == id.as_ref());
         for entry in &mut self.entries {
             if Some(&entry.id) == id.as_ref() {
                 entry.unread = 0;
@@ -359,17 +371,52 @@ mod tests {
     }
 
     #[test]
-    fn what_is_being_read_stays_until_it_is_left() {
+    fn what_was_closed_on_the_phone_stays_here() {
         let (mut board, phone) = (Board::default(), phone());
         board.put(phone, chat("a", &[("Ece", "1", 1)]));
         board.put(phone, chat("b", &[("Ali", "1", 1)]));
         let (a, b) = (id_of(phone, "a"), id_of(phone, "b"));
-        board.open(Some(a.clone()));
-        let gone = board.replace(phone, Vec::new());
+        let known = chat("a", &[("Ece", "1", 1)]);
+        let all = vec![known, chat("c", &[("Can", "1", 1)])];
+        let (gone, fresh) = board.replace(phone, all);
+        assert_eq!((gone, fresh.len()), (vec![b.clone()], 1));
+        assert_eq!(fresh[0].key, "c");
+        // Only what is new about it is told.
+        let (gone, _) = board.replace(phone, Vec::new());
         assert_eq!(gone.len(), 2);
-        assert_eq!(board.all(&[]).len(), 1);
-        assert!(board.find(&a).is_none() && !board.all(&[])[0].can_reply);
-        board.open(Some(b));
+        let all = board.all(&[]);
+        assert!(all.len() == 3 && all.iter().all(|n| n.gone && !n.can_reply && n.unread == 0));
+        assert!(board.find(&a).is_none());
+        // The next message brings it back, with what was said before.
+        assert!(board.put(phone, chat("a", &[("Ece", "2", 2)])));
+        assert!(board.find(&a).is_some());
+        board.tidy();
+        let all = board.all(&[]);
+        assert_eq!((all.len(), all[0].lines.len(), all[0].unread), (1, 2, 1));
+        // Without lines the same text once more is news only after it was closed.
+        let plain = Notice {
+            key: "d".to_owned(),
+            text: "Süre doldu".to_owned(),
+            ..Notice::default()
+        };
+        assert!(board.put(phone, plain.clone()));
+        assert!(!board.put(phone, plain.clone()));
+        board.close(&id_of(phone, "d"));
+        assert!(board.put(phone, plain));
+        board.remove_device(phone);
         assert!(board.all(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_full_list_loses_closed_ones_first() {
+        let (mut board, phone) = (Board::default(), phone());
+        for at in 0..MAX {
+            board.put(phone, chat(&at.to_string(), &[("Ece", "1", 1)]));
+        }
+        board.close(&id_of(phone, "7"));
+        board.put(phone, chat("new", &[("Ece", "1", 1)]));
+        assert!(board.find(&id_of(phone, "0")).is_some());
+        assert_eq!(board.all(&[]).len(), MAX);
+        assert!(board.get(&id_of(phone, "7")).is_none());
     }
 }

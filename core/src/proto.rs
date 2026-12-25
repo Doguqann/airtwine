@@ -93,6 +93,9 @@ pub struct FileOffer {
     /// Belongs to this item in the common box, 0 for any other file.
     #[prost(fixed64, tag = "6")]
     pub shelf: u64,
+    /// A shared folder to put it into, like [`SharedPath::path`]. Empty for the download folder.
+    #[prost(string, tag = "7")]
+    pub into: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, prost::Message)]
@@ -304,13 +307,22 @@ pub struct ShelfId {
 }
 
 /// Follows [`Body::Listen`], again and again.
-#[derive(Clone, PartialEq, Eq, prost::Message)]
+#[derive(Clone, PartialEq, prost::Message)]
 pub struct Sound {
     #[prost(bytes = "vec", tag = "1")]
     pub samples: Vec<u8>,
     /// One packet of Opus instead of them.
     #[prost(bytes = "vec", tag = "2")]
     pub packet: Vec<u8>,
+    /// When the first sample was played, on the clock of the computer in units of 100 ns.
+    #[prost(fixed64, tag = "3")]
+    pub time: u64,
+    /// There was a pause before it.
+    #[prost(bool, tag = "4")]
+    pub first: bool,
+    /// How loud the computer is, up to 1.
+    #[prost(float, optional, tag = "5")]
+    pub volume: Option<f32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, prost::Message)]
@@ -318,6 +330,10 @@ pub struct Listen {
     /// Takes about a tenth of the data. A program that does not know this sends plain samples.
     #[prost(bool, tag = "1")]
     pub compressed: bool,
+    /// Marks the packets beside the stream that carry the samples. 0 when the phone does not know
+    /// them, and a program that does not know this uses the stream.
+    #[prost(fixed32, tag = "2")]
+    pub session: u32,
 }
 
 /// Some time without interruptions, on all devices together.
@@ -593,6 +609,9 @@ pub struct Listing {
     /// What is deleted here is gone for good.
     #[prost(bool, tag = "3")]
     pub trash: bool,
+    /// Files may be put here.
+    #[prost(bool, tag = "4")]
+    pub open: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, prost::Message)]
@@ -663,107 +682,6 @@ pub struct PhotoId {
     pub side: u32,
 }
 
-#[derive(Clone, PartialEq, Eq, prost::Message)]
-pub struct MoreThreads {
-    /// How many of them are there already.
-    #[prost(uint32, tag = "1")]
-    pub skip: u32,
-    #[prost(uint32, tag = "2")]
-    pub count: u32,
-    /// Looks through all messages, names and numbers. Empty for simply the latest.
-    #[prost(string, tag = "3")]
-    pub query: String,
-}
-
-#[derive(Clone, PartialEq, Eq, prost::Message)]
-pub struct Threads {
-    #[prost(message, repeated, tag = "1")]
-    pub some: Vec<Thread>,
-    #[prost(bool, tag = "2")]
-    pub more: bool,
-    /// Contacts that match the query.
-    #[prost(message, repeated, tag = "3")]
-    pub people: Vec<Person>,
-}
-
-/// Everything that was written with one number, or one message of that when it was looked for.
-#[derive(Clone, PartialEq, Eq, prost::Message)]
-pub struct Thread {
-    #[prost(uint64, tag = "1")]
-    pub id: u64,
-    /// Empty when it is not in the contacts.
-    #[prost(string, tag = "2")]
-    pub name: String,
-    #[prost(string, tag = "3")]
-    pub number: String,
-    /// Of the last message, or of the one that was found.
-    #[prost(string, tag = "4")]
-    pub text: String,
-    #[prost(uint64, tag = "5")]
-    pub time: u64,
-    #[prost(uint32, tag = "6")]
-    pub unread: u32,
-    /// The person wrote it.
-    #[prost(bool, tag = "7")]
-    pub mine: bool,
-}
-
-#[derive(Clone, PartialEq, Eq, prost::Message)]
-pub struct Person {
-    #[prost(string, tag = "1")]
-    pub name: String,
-    #[prost(string, tag = "2")]
-    pub number: String,
-}
-
-#[derive(Clone, PartialEq, Eq, prost::Message)]
-pub struct MoreTexts {
-    /// 0 when only the number is known.
-    #[prost(uint64, tag = "1")]
-    pub thread: u64,
-    #[prost(string, tag = "2")]
-    pub number: String,
-    #[prost(uint32, tag = "3")]
-    pub skip: u32,
-    #[prost(uint32, tag = "4")]
-    pub count: u32,
-}
-
-#[derive(Clone, PartialEq, Eq, prost::Message)]
-pub struct Texts {
-    #[prost(message, repeated, tag = "1")]
-    pub some: Vec<Text>,
-    #[prost(bool, tag = "2")]
-    pub more: bool,
-}
-
-#[derive(Clone, PartialEq, Eq, prost::Message)]
-pub struct Text {
-    #[prost(uint64, tag = "1")]
-    pub id: u64,
-    #[prost(string, tag = "2")]
-    pub text: String,
-    #[prost(uint64, tag = "3")]
-    pub time: u64,
-    #[prost(bool, tag = "4")]
-    pub mine: bool,
-    #[prost(bool, tag = "5")]
-    pub waiting: bool,
-    #[prost(bool, tag = "6")]
-    pub failed: bool,
-}
-
-#[derive(Clone, PartialEq, Eq, prost::Message)]
-pub struct SendText {
-    /// Whose SIM card is used, 0 for a new one.
-    #[prost(uint64, tag = "1")]
-    pub thread: u64,
-    #[prost(string, tag = "2")]
-    pub number: String,
-    #[prost(string, tag = "3")]
-    pub text: String,
-}
-
 /// A small JPEG.
 #[derive(Clone, PartialEq, Eq, prost::Message)]
 pub struct Preview {
@@ -781,7 +699,7 @@ pub struct Message {
     pub id: u64,
     #[prost(
         oneof = "Body",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 39, 40, 41, 42, 43, 44, 45, 46"
     )]
     pub body: Option<Body>,
 }
@@ -866,17 +784,7 @@ pub enum Body {
     /// Asks for the original, which then comes like any other file.
     #[prost(message, tag = "34")]
     FetchPhoto(PhotoId),
-    /// Answered with [`Threads`].
-    #[prost(message, tag = "35")]
-    MoreThreads(MoreThreads),
-    /// Answered with [`Texts`].
-    #[prost(message, tag = "36")]
-    MoreTexts(MoreTexts),
-    #[prost(message, tag = "37")]
-    SendText(SendText),
-    /// Something came, went out or was deleted.
-    #[prost(message, tag = "38")]
-    TextsChanged(Empty),
+    // 35 to 38 were text messages once. Never use them again.
     #[prost(message, tag = "39")]
     AnswerCall(AnswerCall),
     #[prost(message, tag = "40")]
@@ -904,7 +812,7 @@ pub enum Body {
 
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct Reply {
-    #[prost(oneof = "Answer", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9")]
+    #[prost(oneof = "Answer", tags = "1, 2, 3, 4, 5, 6, 7")]
     pub answer: Option<Answer>,
 }
 
@@ -924,10 +832,7 @@ pub enum Answer {
     Photos(Photos),
     #[prost(message, tag = "7")]
     Preview(Preview),
-    #[prost(message, tag = "8")]
-    Threads(Threads),
-    #[prost(message, tag = "9")]
-    Texts(Texts),
+    // 8 and 9 were text messages once. Never use them again.
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, prost::Enumeration)]

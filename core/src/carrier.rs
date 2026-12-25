@@ -76,6 +76,12 @@ pub struct Closed {
 pub trait Carrier: Send + Sync {
     fn open(&self, priority: Priority) -> BoxFuture<'_, Result<(Outgoing, Incoming)>>;
     fn accept(&self) -> BoxFuture<'_, Result<(Outgoing, Incoming)>>;
+    /// Beside the streams, at once. It can get lost, and it does when it does not fit.
+    fn throw(&self, packet: Bytes);
+    /// What the other side threw from now on.
+    fn caught(&self) -> broadcast::Receiver<Bytes>;
+    /// How long a packet may be right now. 0 when the other side takes none.
+    fn room(&self) -> usize;
     /// Whether the other side answers within `limit`.
     fn alive(&self, limit: Duration) -> BoxFuture<'_, bool>;
     fn route(&self) -> Option<Route>;
@@ -92,6 +98,7 @@ const PING_INTERVAL: Duration = Duration::from_millis(100);
 pub struct IrohCarrier {
     conn: Connection,
     pongs: broadcast::Sender<Bytes>,
+    caught: broadcast::Sender<Bytes>,
     routes: tokio::sync::Mutex<iroh::endpoint::PathEventStream>,
     echo: AbortHandle,
 }
@@ -99,11 +106,14 @@ pub struct IrohCarrier {
 impl IrohCarrier {
     pub fn new(conn: Connection) -> Self {
         let pongs = broadcast::channel(64).0;
-        let echo = tokio::spawn(echo(conn.clone(), pongs.clone())).abort_handle();
+        let caught = broadcast::channel(256).0;
+        let echo = echo(conn.clone(), pongs.clone(), caught.clone());
+        let echo = tokio::spawn(echo).abort_handle();
         Self {
             routes: tokio::sync::Mutex::new(conn.path_events()),
             conn,
             pongs,
+            caught,
             echo,
         }
     }
@@ -115,7 +125,7 @@ impl Drop for IrohCarrier {
     }
 }
 
-async fn echo(conn: Connection, pongs: broadcast::Sender<Bytes>) {
+async fn echo(conn: Connection, pongs: broadcast::Sender<Bytes>, caught: broadcast::Sender<Bytes>) {
     while let Ok(data) = conn.read_datagram().await {
         match data.first() {
             Some(&PING) => {
@@ -126,7 +136,9 @@ async fn echo(conn: Connection, pongs: broadcast::Sender<Bytes>) {
             Some(&PONG) => {
                 let _ = pongs.send(data);
             }
-            _ => {}
+            _ => {
+                let _ = caught.send(data);
+            }
         }
     }
 }
@@ -149,6 +161,18 @@ impl Carrier for IrohCarrier {
             let (send, recv) = self.conn.accept_bi().await?;
             Ok((Box::new(send) as Outgoing, Box::new(recv) as Incoming))
         })
+    }
+
+    fn throw(&self, packet: Bytes) {
+        let _ = self.conn.send_datagram(packet);
+    }
+
+    fn caught(&self) -> broadcast::Receiver<Bytes> {
+        self.caught.subscribe()
+    }
+
+    fn room(&self) -> usize {
+        self.conn.max_datagram_size().unwrap_or(0)
     }
 
     fn alive(&self, limit: Duration) -> BoxFuture<'_, bool> {

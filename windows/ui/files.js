@@ -1,5 +1,5 @@
 /** The files on the phone. */
-import { act, day, fileIcon, h, icon, iconButton, invoke, large, size } from "./common.js";
+import { act, day, fileIcon, h, icon, iconButton, invoke, large, listen, notice, size } from "./common.js";
 import { T } from "./strings.js";
 
 let phone = null;
@@ -33,12 +33,21 @@ export function show(device, changed) {
 /** The person comes back to this page, and the files may be different ones by now. */
 export const again = () => online && phone && look();
 
-export const key = () => [phone, online, path];
+export const key = () => [phone, online, path, folder?.trash];
+
+/** Whether dropped files go into this folder. */
+export const takes = () => Boolean(folder?.open && online);
+export const here = () => path.at(-1);
+
+const tell = () => invoke("look_at_folder", { phone: phone ?? "", path: takes() ? address() : null });
+
+export const leave = () => invoke("look_at_folder", { phone: "", path: null });
 
 function enter(next) {
   places.set(address(), box().scrollTop);
   path = next;
   folder = null;
+  tell();
   box().replaceChildren();
   head();
   look();
@@ -54,12 +63,15 @@ async function look() {
     if (mine !== round) return;
     problem = null;
     folder = answer;
+    tell();
+    head();
     draw();
   } catch (word) {
     if (mine !== round) return;
     // The folder was deleted, or the switch on the phone is off by now.
     if (word === "phone-file-gone" && path.length) return enter([]);
     folder = null;
+    tell();
     empty(word);
   }
 }
@@ -137,6 +149,10 @@ function rename(one, target) {
   input.setSelectionRange(0, end > 0 ? end : one.name.length);
 }
 
+const put = () => (takes() ? act("put_files", { phone, path: address() }) : notice("changes-off"));
+
+listen("sent", () => document.body.dataset.view === "files" && takes() && look());
+
 addEventListener("keydown", (event) => {
   if (document.body.dataset.view === "files" && event.key === "Backspace" && !event.target.matches("input,textarea")) up();
 });
@@ -144,4 +160,5 @@ addEventListener("keydown", (event) => {
 export const top = (name, drag) => [
   path.length > 0 && iconButton("caret-left", T.filesUp, up),
   h("div.two.grow", drag, h("b.name", drag, path.at(-1) ?? T.files), h("span", drag, path.length > 1 ? path.slice(0, -1).join(" / ") : name)),
+  path.length > 0 && folder && !folder.trash && iconButton("plus", T.filesPut, put),
 ].filter(Boolean);

@@ -3,7 +3,6 @@ import { grid, key as boardKey, load as loadBoard, pageHead, pageList } from "./
 import * as files from "./files.js";
 import * as photos from "./photos.js";
 import * as shelf from "./shelf.js";
-import * as texts from "./texts.js";
 import { T } from "./strings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -21,8 +20,8 @@ function go(next, id = current) {
   if (view === "add" && next !== "add") invoke("pair_stop");
   if (view === "notices" && next !== "notices") invoke("open_notice", { id: (alert = null) });
   if (next === "add" && view !== "add") invoke("pair_start").catch(() => {});
-  if (next === "texts") texts.again();
   if (next === "photos") photos.again();
+  if (view === "files" && next !== "files") files.leave();
   if (next === "files") files.again();
   if (next === "shelf") shelf.again();
   if ((next === "shelf") !== (view === "shelf")) invoke("look_at_shelf", { on: next === "shelf" });
@@ -74,10 +73,6 @@ function render(next) {
     put("page", ["page", boardKey()], () => pageHead(open));
     put("grid", boardKey(), () => grid(open));
   }
-  if (view === "texts") {
-    texts.show(device(), sms);
-    sms();
-  }
   if (view === "photos") {
     photos.show(device(), shots);
     shots();
@@ -94,12 +89,6 @@ function render(next) {
   ringing();
   askControl();
   showSought();
-}
-
-function sms() {
-  put("texts-head", texts.key(), () => texts.top(drag));
-  $("texts-write").hidden = !texts.canWrite();
-  fitSms();
 }
 
 const where = () => put("files-head", ["files", files.key(), device()?.name], () => files.top(device()?.name ?? "", drag));
@@ -123,7 +112,6 @@ function rail() {
   put("rail", [view, unread, state.choices.history, left], () => [
     entry("device-mobile", T.devices, view === "device" || view === "add", () => go(state.devices.length ? "device" : "add")),
     withDot(entry("bell", T.alerts, view === "notices", () => goAlert(null)), unread),
-    entry("chat-circle-text", T.texts, view === "texts", () => go("texts")),
     entry("image", T.photos, view === "photos", () => go("photos")),
     entry("folder", T.files, view === "files", () => go("files")),
     entry("tray", T.shelf, view === "shelf", () => go("shelf")),
@@ -155,7 +143,6 @@ const withDot = (button, on) => (button.classList.toggle("dot", on), button);
 
 function list() {
   if (view === "notices") return alertList();
-  if (view === "texts") return put("list", ["texts"], () => texts.aside(drag));
   if (view === "buttons") return put("list", ["buttons", boardKey()], () => pageList(open));
   put("list", [state.devices, current, view], () => [
     h("header", drag, h("h1", drag, T.devices), iconButton("plus", T.add, () => go("add"), { class: "icon filled" })),
@@ -183,7 +170,7 @@ function controls() {
 
 function alertList() {
   put("list", ["notices", alerts, alert], () => [
-    h("header", drag, h("h1", drag, T.alerts)),
+    h("header", drag, h("h1", drag, T.alerts), alerts.some((n) => n.gone) && iconButton("trash", T.tidyAlerts, () => act("tidy_notices"))),
     h("div.rows", null, alerts.map((n) =>
       h("button.row", { "aria-current": n.id === alert && "true", onclick: () => goAlert(n.id) }, face(n),
         h("span.two", null, h("b", null, n.title), h("span", null, gist(n))),
@@ -201,8 +188,8 @@ function letters() {
     n.muted
       ? iconButton("bell-slash-fill", T.unmute, () => act("unmute", { id: n.id }), { class: "icon on" })
       : iconButton("bell-slash", T.mute, () => askMute(n)),
-    !n.gone && iconButton("trash", T.dismiss, () => act("dismiss_notice", { id: n.id }).then((ok) => ok && goAlert(null))),
-  ].filter(Boolean) : h("div.grow", drag));
+    iconButton("trash", n.gone ? T.dismissHere : T.dismiss, () => act("dismiss_notice", { id: n.id }).then((ok) => ok && goAlert(null))),
+  ] : h("div.grow", drag));
   put("none", [alerts.length > 0], () => alerts.length ? [h("b", null, T.pickAlert)] : [h("b", null, T.noAlerts), h("p", null, T.noAlertsHint)]);
   $("none").hidden = Boolean(n);
   put("letters", [n?.id, n?.lines, n?.text, n?.gone, n?.can_reply], () => {
@@ -235,14 +222,15 @@ function letters() {
 }
 
 function askMute(n) {
-  let kind = "person";
+  // The title of a news app is different every time.
+  let kind = n.lines.length ? "person" : "app";
   const pick = h("section.pick", { role: "group" }, [["person", T.mutePerson], ["app", T.muteApp(n.app)]].map(([value, label]) =>
     h("button", { "aria-pressed": String(value === kind), onclick: (event) => {
       kind = value;
       for (const button of pick.children) button.setAttribute("aria-pressed", String(button === event.currentTarget));
     } }, label)));
   const choice = (howLong, label) => h("button.button", { onclick: () => { dialog.close(); act("mute", { id: n.id, kind, howLong }); } }, label);
-  open(h("h2", null, T.muteTitle(n.title)), h("p", null, T.muteHint), pick,
+  open(h("h2", null, T.muteTitle(n.lines.length ? n.title : n.app)), h("p", null, T.muteHint), pick,
     h("div.buttons", null, choice("hour", T.muteHour), choice("today", T.muteToday), choice("always", T.muteAlways)));
 }
 
@@ -506,7 +494,7 @@ function settings() {
         mutes.map((mute) => line(mute.name, mute.until ? T.until(stamp(mute.until) === time(mute.until) ? time(mute.until) : `${day(mute.until)} ${time(mute.until)}`) : T.forever,
           iconButton("trash", T.unmute, () => invoke("remove_mute", { mute }))))),
       h("h3", null, T.mediaHead),
-      h("section", null, choice("share_media", T.shareMedia, T.shareMediaHint), choice("pause_for_calls", T.callPause, T.callPauseHint)),
+      h("section", null, choice("share_media", T.shareMedia, T.shareMediaHint), choice("pause_for_calls", T.callPause, T.callPauseHint), choice("hush_for_phones", T.hush, T.hushHint)),
       h("h3", null, T.batteryHead),
       h("section", null, choice("battery_alerts", T.batteryAlerts, T.batteryAlertsHint), c.battery_alerts && choice("battery_high", T.batteryHigh, T.batteryHighHint)),
       h("h3", null, T.look),
@@ -563,8 +551,6 @@ $("shelf-pick").title = T.shelfPick;
 $("shelf-pick").setAttribute("aria-label", T.shelfPick);
 $("shelf-pick").onclick = () => act("shelve_picked");
 const fitReply = composer($("reply"), $("post"), T.send, (text) => act("reply_notice", { id: alert, text }));
-const fitSms = composer($("sms"), $("sms-send"), T.send, texts.send);
-$("sms").placeholder = T.textsWrite;
 $("pick").append(icon("plus", 22));
 $("pick").title = T.fileTip;
 $("pick").setAttribute("aria-label", T.fileTip);
@@ -583,13 +569,12 @@ document.addEventListener("mousedown", (event) => {
 });
 
 listen("drag", (event) => {
-  const on = event.payload && (view === "shelf" || (view === "device" && device()));
+  const on = event.payload && (view === "shelf" || (view === "files" && files.takes()) || (view === "device" && device()));
   $("drop").hidden = !on;
-  if (on) $("drop").firstElementChild.textContent = view === "shelf" ? T.shelfDrop : T.drop(device().name);
+  if (on) $("drop").firstElementChild.textContent = view === "shelf" ? T.shelfDrop : view === "files" ? T.filesDrop(files.here()) : T.drop(device().name);
 });
 addEventListener("resize", () => state && controls());
 addEventListener("contextmenu", (event) => event.target.closest("input,textarea,.words") || event.preventDefault());
-listen("texts", (event) => texts[view === "texts" ? "refresh" : "missed"](event.payload));
 listen("notices", (event) => onAlerts(event.payload));
 start(render).then(async () => {
   onAlerts(await invoke("notices"));

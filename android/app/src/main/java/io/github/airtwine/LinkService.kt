@@ -9,32 +9,10 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
-import kotlin.time.Duration.Companion.seconds
 
 /** Keeps the app and with it the link alive while the screen is off. */
 class LinkService : Service() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-
     override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onCreate() {
-        super.onCreate()
-        scope.launch {
-            app.hub.state.map { LinkNotice.of(it) }.distinctUntilChanged().conflate().collect {
-                Notices.updateLink(this@LinkService, it)
-                delay(1.seconds)
-            }
-        }
-    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val notice = Notices.link(this, LinkNotice.of(app.hub.state.value))
@@ -51,16 +29,18 @@ class LinkService : Service() {
             return START_NOT_STICKY
         }
         app.hub.start()
+        NoticeListener.wake(this)
         return START_STICKY
     }
 
-    override fun onDestroy() {
-        scope.cancel()
-        super.onDestroy()
-    }
-
     companion object {
+        /** Because the person wants it, or the phone has just started. */
         fun start(context: Context) {
+            context.app.hub.wanted()
+            launch(context)
+        }
+
+        fun launch(context: Context) {
             try {
                 context.startForegroundService(Intent(context, LinkService::class.java))
             } catch (err: IllegalStateException) {

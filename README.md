@@ -24,7 +24,7 @@ Send a file, answer a message, pick up a link where you left it. Airtwine connec
 Files, pictures, links, text and the clipboard, in both directions. A transfer that was cut off continues where it stopped.
 
 ### See your phone on the PC
-Notifications with replies, text messages, photos and files. See who is calling, then answer or refuse. The sound of the call stays on the phone.
+Notifications with replies, photos and files. See who is calling, then answer or refuse. The sound of the call stays on the phone.
 
 ### Control the PC from the sofa
 The phone becomes a touchpad, a keyboard, a presentation remote and a panel of buttons that you choose yourself.
@@ -66,7 +66,7 @@ Ring a lost phone, control music in both directions, hear the PC on the phone, c
 2. Install both. Windows and Android warn about programs they do not know yet, because Airtwine is not in a store.
 3. Click **Add device** on the PC and scan the code with the phone.
 
-Everything that needs a permission, such as notifications or messages, is off until you allow it in the settings of the phone app. The app speaks English and Turkish.
+Everything that needs a permission, such as notifications or photos, is off until you allow it in the settings of the phone app. The app speaks English and Turkish.
 
 > [!NOTE]
 > Airtwine is young. It has been used on a Galaxy A32 with Windows 11 and on an Android emulator, so other devices may still hold surprises. [Tell me](https://github.com/Doguqann/airtwine/issues) if you find one.

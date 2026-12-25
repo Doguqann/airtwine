@@ -34,26 +34,30 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.airtwine_ffi.BatteryAlert
-import uniffi.airtwine_ffi.Computer
 import uniffi.airtwine_ffi.Call
+import uniffi.airtwine_ffi.Computer
 import uniffi.airtwine_ffi.Ending
-import uniffi.airtwine_ffi.Listing
 import uniffi.airtwine_ffi.FileState
 import uniffi.airtwine_ffi.Link
 import uniffi.airtwine_ffi.LinkEvent
 import uniffi.airtwine_ffi.LinkException
 import uniffi.airtwine_ffi.LinkFolders
 import uniffi.airtwine_ffi.LinkListener
+import uniffi.airtwine_ffi.Listing
 import uniffi.airtwine_ffi.Media
 import uniffi.airtwine_ffi.MediaAction
 import uniffi.airtwine_ffi.Notice
 import uniffi.airtwine_ffi.PairingProblem
+import uniffi.airtwine_ffi.Route
 import uniffi.airtwine_ffi.ShelfEntry
 import uniffi.airtwine_ffi.Tile
 import uniffi.airtwine_ffi.Transfer
@@ -68,6 +72,7 @@ import kotlin.time.Duration.Companion.seconds
 
 private val LOOK_AROUND = 30.seconds
 private const val EVERYTHING = ""
+private val LOOK_AGAIN = listOf(2.seconds, 8.seconds)
 private val RETRIES = listOf(1.seconds, 3.seconds, 8.seconds)
 private const val MUSIC = "\u0000music"
 private const val CALL = "\u0000call"
@@ -88,7 +93,10 @@ class Hub(private val app: App) {
     /** The last one of each, so that nothing old is tried again after it. */
     private val latest = LinkedHashMap<String, suspend (String) -> Unit>()
     private val moreNews = Channel<Unit>(Channel.CONFLATED)
-    private val told = HashMap<String, Int>()
+    /** What was said last about each notification, and the time of it that the computers know. */
+    private val told = HashMap<String, Told>()
+
+    private class Told(val content: Int, val time: ULong)
 
     private val phoneMedia = PhoneMedia(app, ::musicHere)
     val computerMedia = ComputerMedia(app) { shown, action, value -> command(shown, shown.player.id, action, value) }
@@ -119,12 +127,14 @@ class Hub(private val app: App) {
 
     private var silence: Job? = null
     private val album = Gallery(app)
-    private val texts = Messages(app, ::textsChanged)
 
     /** Takes the volume keys while the remote control for slides is open. `true` is louder. */
     var volumeKeys: ((Boolean) -> Unit)? = null
 
     val hasDevices get() = store.hasDevices
+    val closedByPerson get() = store.closedByPerson()
+
+    fun wanted() = store.wanted()
 
     private var scanning: Scan? = null
 
@@ -152,6 +162,8 @@ class Hub(private val app: App) {
         link ?: open().also { opened ->
             link = opened
             current.update { it.copy(ready = true, computers = opened.computers()) }
+            showLink()
+            lookAgain()
             watchBattery()
             watchNetwork()
             lookAround()
@@ -159,9 +171,28 @@ class Hub(private val app: App) {
             calls
             quiet.resume()
             opened.showAlbum(album.takeIf { state.value.settings.photos })
-            shareTexts(opened)
             shareFiles()
             events.trySend(LinkEvent.ShelfChanged)
+        }
+    }
+
+    /** Battery saver may have let the app onto the network only after the link was opened. */
+    private fun lookAgain() {
+        scope.launch {
+            for (pause in LOOK_AGAIN) {
+                delay(pause)
+                if (state.value.computers.none { it.online }) link?.networkChanged(true)
+            }
+        }
+    }
+
+    /** Nobody should be linked without knowing. Also there when Android does not allow [LinkService]. */
+    private fun showLink() {
+        scope.launch {
+            state.map { if (it.computers.isEmpty()) null else LinkNotice.of(it) }.distinctUntilChanged().conflate().collect {
+                if (it == null) Notices.linkOver(app) else Notices.updateLink(app, it)
+                delay(1.seconds)
+            }
         }
     }
 
@@ -215,7 +246,6 @@ class Hub(private val app: App) {
         if (renamed) scope.launch { attempt { link().setName(settings.name) } }
         if (settings.music != old.music) musicChanged()
         if (settings.calls != old.calls) callChanged(calling)
-        if (settings.texts != old.texts) link?.let(::shareTexts)
         if (settings.files != old.files || settings.changeFiles != old.changeFiles) shareFiles()
         if (settings.photos != old.photos) link?.showAlbum(album.takeIf { settings.photos })
         if (settings.computerMusic != old.computerMusic || settings.computer != old.computer) showMusic()
@@ -226,19 +256,6 @@ class Hub(private val app: App) {
     fun shareFiles() {
         val settings = state.value.settings
         link?.shareFolders(if (settings.files) Storage.folders(app, settings.changeFiles) else emptyList())
-    }
-
-    private fun shareTexts(link: Link) {
-        val on = state.value.settings.texts
-        link.showInbox(texts.takeIf { on })
-        texts.watch(on)
-        textsChanged()
-    }
-
-    private fun textsChanged() {
-        for (computer in state.value.computers) {
-            if (computer.online) scope.launch { runCatching { link().textsChanged(computer.id) } }
-        }
     }
 
     fun shareNotices(on: Boolean) {
@@ -253,8 +270,10 @@ class Hub(private val app: App) {
     fun noticePosted(notice: Notice) {
         // Apps often post the same thing again, for example when another message arrives.
         val content = notice.content()
-        val known = synchronized(news) { told.put(notice.key, content) }
-        if (known != content) tell(notice.key) { computer -> link().sendNotice(computer, notice) }
+        val same = synchronized(news) {
+            (told[notice.key]?.content == content).also { if (!it) told[notice.key] = Told(content, notice.time) }
+        }
+        if (!same) tell(notice.key) { computer -> link().sendNotice(computer, notice) }
     }
 
     fun noticeGone(key: String, time: Long) {
@@ -266,11 +285,17 @@ class Hub(private val app: App) {
     fun noticesChanged() {
         if (state.value.computers.isEmpty()) return
         tell(EVERYTHING) { computer ->
-            val all = if (state.value.settings.notices) NoticeListener.running?.all().orEmpty() else emptyList()
+            val listener = NoticeListener.running
+            // Android has not let it look yet. An empty list would be wrong, and the right one follows.
+            if (state.value.settings.notices && listener == null && NoticeListener.allowed(app)) return@tell
+            val all = if (state.value.settings.notices) listener?.all().orEmpty() else emptyList()
             link().sendNotices(computer, all)
-            synchronized(news) { for (notice in all)told[notice.key] = notice.content() }
+            synchronized(news) { for (notice in all) told[notice.key] = Told(notice.content(), notice.time) }
         }
     }
+
+    /** Whether a computer that knows the notification from [time] has seen all of it. It may have been posted again since. */
+    fun isKnown(key: String, time: Long) = synchronized(news) { told[key]?.let { it.time.toLong() <= time } == true }
 
     private fun Notice.content() = listOf(title, text, canReply, lines, picture.contentHashCode()).hashCode()
 
@@ -389,7 +414,9 @@ class Hub(private val app: App) {
             try {
                 Speaker(app).run(stop = { hear(null) }) {
                     try {
-                        link().listen(computer, state.value.settings.smallSound)
+                        val small = state.value.settings.smallSound
+                        val far = state.value.computers.find { it.id == computer }?.route != Route.LOCAL
+                        Hearing(link().listen(computer, small), far)
                     } catch (_: LinkException.Offline) {
                         null
                     }
@@ -881,6 +908,14 @@ class Hub(private val app: App) {
             }
 
             override fun onLost(network: Network) = report("none", online = false)
+
+            private var blocked = false
+
+            /** Battery saver keeps apps in the background off the network. The network itself stays the same. */
+            override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                if (this.blocked && !blocked) scope.launch { link?.networkChanged(true) }
+                this.blocked = blocked
+            }
 
             private fun report(now: String, online: Boolean) {
                 val first = last == null
